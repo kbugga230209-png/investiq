@@ -1,0 +1,9 @@
+# Files never needed for the Vercel build
+node_modules
+.next
+.git
+qa/shots
+*.log
+.DS_Store
+.env.local
+.env.*.local
