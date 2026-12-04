@@ -7,6 +7,7 @@ import {
   type Variants,
 } from "motion/react";
 import { useEffect, useRef, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
 
 interface RevealProps {
   children: ReactNode;
@@ -45,11 +46,11 @@ export function Reveal({
   const sign = directionSign[direction];
   const d = distance ?? 28;
 
-  if (reduce) return <div className={className}>{children}</div>;
+  if (reduce) return <div className={cn("min-w-0", className)}>{children}</div>;
 
   return (
     <motion.div
-      className={className}
+      className={cn("min-w-0", className)}
       initial={{ opacity: 0, x: sign.x * d, y: sign.y * d }}
       whileInView={{ opacity: 1, x: 0, y: 0 }}
       viewport={{ once, margin: "-60px" }}
@@ -89,11 +90,11 @@ export function Stagger({
     },
   };
 
-  if (reduce) return <div className={className}>{children}</div>;
+  if (reduce) return <div className={cn("min-w-0", className)}>{children}</div>;
 
   return (
     <motion.div
-      className={className}
+      className={cn("min-w-0", className)}
       variants={container}
       initial="hidden"
       whileInView="visible"

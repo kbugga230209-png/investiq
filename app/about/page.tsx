@@ -143,7 +143,7 @@ export default function AboutPage() {
               <Placeholder>[support email — to be confirmed]</Placeholder> ·
               Phone: <Placeholder>[phone — to be confirmed]</Placeholder>
             </p>
-            <p className="text-xs text-muted-foreground/80">
+            <p className="text-xs text-muted-foreground">
               The details above are placeholders pending confirmation and will
               be completed before public launch and payment-provider
               verification.

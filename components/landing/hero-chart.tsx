@@ -188,10 +188,11 @@ export function HeroChart({ className }: { className?: string }) {
       const rect = container.getBoundingClientRect();
       width = rect.width;
       height = rect.height;
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
+      // Only set the bitmap (attribute) size — NEVER inline style width.
+      // A pixel style.width feeds back into grid min-content sizing and
+      // creates a ResizeObserver growth loop on small viewports.
+      canvas.width = Math.max(1, Math.round(width * dpr));
+      canvas.height = Math.max(1, Math.round(height * dpr));
       // Draw immediately at current progress (static or mid-animation)
       const elapsed = start ? performance.now() - start : duration;
       const t = reduce ? 1 : Math.min(1, elapsed / duration);
@@ -221,10 +222,12 @@ export function HeroChart({ className }: { className?: string }) {
   }, [series, reduce]);
 
   return (
-    <div ref={containerRef} className={className}>
+    <div ref={containerRef} className={`relative ${className ?? ""}`}>
+      {/* Absolutely positioned: canvas bitmap attributes must never
+          contribute their intrinsic size to layout/min-content. */}
       <canvas
         ref={canvasRef}
-        className="block h-full w-full"
+        className="absolute inset-0 block h-full w-full"
         role="img"
         aria-label="Illustration of a growing simulated portfolio value over time"
       />

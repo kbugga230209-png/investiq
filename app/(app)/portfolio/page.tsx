@@ -53,7 +53,7 @@ export default function PortfolioPage() {
             </h1>
             <p className="mt-1.5 text-sm text-muted-foreground">
               Your virtual holdings and performance.{" "}
-              <span className="text-muted-foreground/70">
+              <span className="text-muted-foreground">
                 Sample snapshot · {SAMPLE_SNAPSHOT_DATE}
               </span>
             </p>
@@ -368,7 +368,7 @@ export default function PortfolioPage() {
       </Reveal>
 
       <Reveal delay={0.12}>
-        <p className="mt-4 flex items-center gap-1.5 text-[11px] text-muted-foreground/70">
+        <p className="mt-4 flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <ArrowUpRight className="size-3.5" />
           {SIMULATION_DISCLAIMER} Portfolio state is stored locally in your
           browser for this demo.

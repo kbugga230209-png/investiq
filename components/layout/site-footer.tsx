@@ -46,7 +46,7 @@ export function SiteFooter() {
               money — before risking real money. An educational platform, not a
               brokerage.
             </p>
-            <p className="mt-5 text-xs text-muted-foreground/80">
+            <p className="mt-5 text-xs text-muted-foreground">
               All trading on InvestIQ uses virtual currency. No real securities
               are bought or sold.
             </p>

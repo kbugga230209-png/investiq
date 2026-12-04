@@ -225,7 +225,7 @@ export function OrderTicket({ stock }: OrderTicketProps) {
           )}
         </form>
 
-        <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground/70">
+        <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground">
           Orders execute instantly against simulated prices in this demo
           environment. No real securities are involved.
         </p>

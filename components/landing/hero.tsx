@@ -212,7 +212,7 @@ export function Hero() {
                     </span>
                   ))}
                 </div>
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
                   Sample data · not live
                 </p>
               </div>

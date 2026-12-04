@@ -117,7 +117,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <nav className="mt-4 flex-1 overflow-y-auto px-3 pb-4" aria-label="App">
         {navSections.map((section) => (
           <div key={section.label} className="mb-4">
-            <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
+            <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
               {section.label}
             </p>
             <ul className="space-y-0.5">
@@ -191,7 +191,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </button>
 
-        <p className="mt-3 px-2 text-[10px] leading-relaxed text-muted-foreground/60">
+        <p className="mt-3 px-2 text-[10px] leading-relaxed text-muted-foreground">
           Demo environment · {SIMULATION_DISCLAIMER}
         </p>
 

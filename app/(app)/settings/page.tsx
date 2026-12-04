@@ -37,8 +37,8 @@ function ToggleRow({
   return (
     <div
       className={cn(
-        "flex items-start justify-between gap-4 px-5 py-4.5 py-5",
-        disabled && "opacity-60",
+        "flex items-start justify-between gap-4 px-5 py-5",
+        disabled && "opacity-85",
       )}
     >
       <div className="flex gap-3.5">
@@ -216,7 +216,7 @@ export default function SettingsPage() {
                     Your demo data never leaves this browser. See our{" "}
                     <a
                       href="/privacy"
-                      className="text-primary underline-offset-4 hover:underline"
+                      className="text-primary underline underline-offset-4"
                     >
                       Privacy Policy
                     </a>{" "}

@@ -96,13 +96,33 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
-function getSnapshot(): StoredState & { hydrated: boolean } {
-  loadFromStorage();
-  return { ...state, hydrated };
+/**
+ * Snapshots MUST be referentially stable (Object.is-equal between calls)
+ * or useSyncExternalStore loops forever. We cache the derived object and
+ * only rebuild it when the underlying state actually changes.
+ */
+interface Snapshot extends StoredState {
+  hydrated: boolean;
 }
 
-function getServerSnapshot(): StoredState & { hydrated: boolean } {
-  return { ...initialState(), hydrated: false };
+let snapshotCache: Snapshot | null = null;
+let cacheSource: StoredState | null = null;
+let cacheHydrated = false;
+
+function getSnapshot(): Snapshot {
+  loadFromStorage();
+  if (!snapshotCache || cacheSource !== state || cacheHydrated !== hydrated) {
+    cacheSource = state;
+    cacheHydrated = hydrated;
+    snapshotCache = { ...state, hydrated };
+  }
+  return snapshotCache;
+}
+
+const SERVER_SNAPSHOT: Snapshot = { ...initialState(), hydrated: false };
+
+function getServerSnapshot(): Snapshot {
+  return SERVER_SNAPSHOT;
 }
 
 /* ------------------------------ Actions ---------------------------------- */

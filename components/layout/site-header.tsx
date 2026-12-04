@@ -208,7 +208,7 @@ export function SiteHeader() {
               className="mx-auto flex max-w-7xl flex-col gap-1 px-4 py-4 sm:px-6"
               aria-label="Mobile"
             >
-              <span className="px-3 pb-1 pt-2 text-xs font-medium uppercase tracking-wider text-muted-foreground/70">
+              <span className="px-3 pb-1 pt-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
                 Product
               </span>
               {productLinks.map((link) => (

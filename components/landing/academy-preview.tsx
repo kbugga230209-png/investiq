@@ -275,7 +275,7 @@ export function AcademyPreview() {
 
               {/* Footer */}
               <div className="flex items-center justify-between border-t border-border bg-[#0c100e]/60 px-6 py-3.5">
-                <div className="flex gap-1" aria-label="Quiz progress">
+                <div className="flex gap-1" role="group" aria-label="Quiz progress">
                   {[1, 2, 3, 4, 5].map((n) => (
                     <span
                       key={n}
@@ -286,7 +286,7 @@ export function AcademyPreview() {
                     />
                   ))}
                 </div>
-                <p className="text-[11px] uppercase tracking-wider text-muted-foreground/70">
+                <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
                   Interactive demo
                 </p>
               </div>

@@ -70,7 +70,7 @@ export default function SimulatorPage() {
             </div>
             <p className="mt-1.5 text-sm text-muted-foreground">
               Practise trading with virtual currency.{" "}
-              <span className="text-muted-foreground/70">
+              <span className="text-muted-foreground">
                 Sample snapshot · {SAMPLE_SNAPSHOT_DATE}
               </span>
             </p>
@@ -78,7 +78,7 @@ export default function SimulatorPage() {
         </div>
       </Reveal>
 
-      <div className="mt-7 grid gap-6 lg:grid-cols-[300px_1fr]">
+      <div className="mt-7 grid gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
         {/* Watchlist */}
         <Reveal direction="none" className="min-w-0">
           <div className="overflow-hidden rounded-2xl border border-border bg-card">
@@ -168,7 +168,7 @@ export default function SimulatorPage() {
 
         {/* Detail + ticket */}
         <div className="min-w-0 space-y-6">
-          <Reveal delay={0.06}>
+          <Reveal delay={0.06} className="min-w-0">
             <div className="overflow-hidden rounded-2xl border border-border bg-card">
               {/* Stock header */}
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border p-5">
@@ -295,7 +295,7 @@ export default function SimulatorPage() {
                 className="h-[340px] w-full px-2 pb-4 pt-2 sm:h-[400px]"
               />
 
-              <p className="border-t border-border px-5 py-3 text-[11px] text-muted-foreground/70">
+              <p className="border-t border-border px-5 py-3 text-[11px] text-muted-foreground">
                 {SIMULATION_DISCLAIMER} Prices shown are fabricated for
                 educational demonstration.
               </p>
@@ -303,8 +303,8 @@ export default function SimulatorPage() {
           </Reveal>
 
           {/* Stats + ticket row */}
-          <div className="grid gap-6 md:grid-cols-[1fr_320px]">
-            <Reveal delay={0.1}>
+          <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_320px]">
+            <Reveal delay={0.1} className="min-w-0">
               <div className="h-full rounded-2xl border border-border bg-card p-5">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                   <BarChart3 className="size-4 text-muted-foreground" />

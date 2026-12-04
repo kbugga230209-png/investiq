@@ -63,6 +63,8 @@ function Button({
         data-slot="button"
         className={classes}
         render={children as ReactElement}
+        // The rendered child is an <a>/<Link>, not a <button>
+        nativeButton={false}
         {...(props as object)}
       />
     )

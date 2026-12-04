@@ -234,7 +234,7 @@ export function SimulatorPreview() {
                   })}
                 </Stagger>
 
-                <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground/80">
+                <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground">
                   {SIMULATION_DISCLAIMER}
                 </p>
               </div>

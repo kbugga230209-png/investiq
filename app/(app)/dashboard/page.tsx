@@ -86,7 +86,7 @@ export default function DashboardPage() {
             </h1>
             <p className="mt-1.5 text-sm text-muted-foreground">
               Here&apos;s your simulated portfolio and learning progress.{" "}
-              <span className="text-muted-foreground/70">
+              <span className="text-muted-foreground">
                 Sample snapshot · {SAMPLE_SNAPSHOT_DATE}
               </span>
             </p>
@@ -141,8 +141,8 @@ export default function DashboardPage() {
       </div>
 
       {/* Charts row */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1.7fr_1fr]">
-        <Reveal delay={0.1}>
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <Reveal delay={0.1} className="min-w-0">
           <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -173,7 +173,7 @@ export default function DashboardPage() {
           </div>
         </Reveal>
 
-        <Reveal delay={0.16}>
+        <Reveal delay={0.16} className="min-w-0">
           <div className="flex h-full flex-col rounded-2xl border border-border bg-card p-5 sm:p-6">
             <h2 className="text-sm font-semibold text-foreground">
               Sector allocation
@@ -209,9 +209,9 @@ export default function DashboardPage() {
       </div>
 
       {/* Holdings + activity */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1.7fr_1fr]">
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         {/* Holdings */}
-        <Reveal delay={0.1}>
+        <Reveal delay={0.1} className="min-w-0">
           <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-foreground">
@@ -296,14 +296,14 @@ export default function DashboardPage() {
                 </tbody>
               </table>
             </div>
-            <p className="mt-3 text-[11px] text-muted-foreground/70">
+            <p className="mt-3 text-[11px] text-muted-foreground">
               {SIMULATION_DISCLAIMER}
             </p>
           </div>
         </Reveal>
 
         {/* Right column: activity + challenges */}
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <Reveal delay={0.14}>
             <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
               <h2 className="text-sm font-semibold text-foreground">

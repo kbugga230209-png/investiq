@@ -173,7 +173,7 @@ export default function ChallengesPage() {
             {locked.map((c) => (
               <div
                 key={c.id}
-                className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card px-5 py-4 opacity-65"
+                className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card px-5 py-4 opacity-85"
               >
                 <span className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                   <Lock className="size-4.5" />

@@ -216,13 +216,13 @@ export function AuthCard({ mode }: AuthCardProps) {
           </Link>
         </p>
 
-        <p className="mt-4 text-xs leading-relaxed text-muted-foreground/70">
+        <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
           By continuing you agree to our{" "}
-          <Link href="/terms" className="underline-offset-4 hover:underline">
+          <Link href="/terms" className="underline underline-offset-4">
             Terms
           </Link>{" "}
           and{" "}
-          <Link href="/privacy" className="underline-offset-4 hover:underline">
+          <Link href="/privacy" className="underline underline-offset-4">
             Privacy Policy
           </Link>
           .
