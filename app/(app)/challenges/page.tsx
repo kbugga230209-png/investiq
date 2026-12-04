@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import { Reveal, Stagger } from "@/components/motion/reveal";
 import { challenges } from "@/lib/sample-data";
-import { useSound } from "@/components/providers/sound-provider";
 import { cn } from "@/lib/utils";
 
 const difficultyStyles = {
@@ -21,7 +20,6 @@ const difficultyStyles = {
 };
 
 export default function ChallengesPage() {
-  const { play } = useSound();
   const completed = challenges.filter((c) => c.status === "completed");
   const active = challenges.filter((c) => c.status === "active");
   const locked = challenges.filter((c) => c.status === "locked");

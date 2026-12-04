@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   Volume2,
   VolumeX,
@@ -10,7 +10,6 @@ import {
   User,
   Shield,
   Info,
-  Check,
 } from "lucide-react";
 import { Reveal } from "@/components/motion/reveal";
 import { useSound } from "@/components/providers/sound-provider";
@@ -87,22 +86,29 @@ function ToggleRow({
   );
 }
 
+/* System reduced-motion preference as an external store. */
+function subscribeReducedMotion(cb: () => void): () => void {
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+function getReducedMotionSnapshot(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+function getReducedMotionServerSnapshot(): boolean {
+  return false;
+}
+
 export default function SettingsPage() {
   const { enabled: soundOn, setEnabled: setSound } = useSound();
   const { reset } = usePortfolio();
   const [notifications, setNotifications] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [savedFlash, setSavedFlash] = useState(false);
-
-  // Read real system preference on mount
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReducedMotion(mq.matches);
-    const handler = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, []);
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    getReducedMotionServerSnapshot,
+  );
 
   const handleReset = () => {
     if (!confirmReset) {
@@ -275,7 +281,6 @@ export default function SettingsPage() {
             journal entries genuinely work and persist locally. Account
             sync, cloud save and cross-device progress arrive with the
             Supabase integration.
-            {savedFlash && <Check className="ml-1 inline size-3.5 text-positive" />}
           </p>
         </div>
       </Reveal>

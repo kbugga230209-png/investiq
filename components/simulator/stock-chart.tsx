@@ -72,7 +72,8 @@ export function StockChart({ candles, mode = "candles", className }: StockChartP
         handleScale: true,
       });
     } catch {
-      setFailed(true);
+      // Defer out of the effect body (React lint: no sync setState in effects)
+      queueMicrotask(() => setFailed(true));
       return;
     }
 

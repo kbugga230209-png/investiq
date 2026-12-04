@@ -2,10 +2,8 @@
 
 import { useState } from "react";
 import {
-  NotebookPen,
   Plus,
   CalendarDays,
-  Tag,
   Brain,
   CheckCircle2,
   Sparkles,

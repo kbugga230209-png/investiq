@@ -2,13 +2,25 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Menu, X, ChevronDown } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { playSound } from "@/lib/sfx";
 import { cn } from "@/lib/utils";
+
+/* Scroll position as an external store — avoids setState-in-effect. */
+function subscribeScroll(cb: () => void): () => void {
+  window.addEventListener("scroll", cb, { passive: true });
+  return () => window.removeEventListener("scroll", cb);
+}
+function getScrolledSnapshot(): boolean {
+  return window.scrollY > 8;
+}
+function getScrolledServerSnapshot(): boolean {
+  return false;
+}
 
 const navLinks = [
   { href: "/#features", label: "Features" },
@@ -26,22 +38,21 @@ const productLinks = [
 
 export function SiteHeader() {
   const pathname = usePathname();
-  const [scrolled, setScrolled] = useState(false);
+  const scrolled = useSyncExternalStore(
+    subscribeScroll,
+    getScrolledSnapshot,
+    getScrolledServerSnapshot,
+  );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [productOpen, setProductOpen] = useState(false);
+  const [prevPath, setPrevPath] = useState(pathname);
 
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-
-  // Close menus on route change
-  useEffect(() => {
+  // Close menus on route change (render-time adjustment, no effect)
+  if (prevPath !== pathname) {
+    setPrevPath(pathname);
     setMobileOpen(false);
     setProductOpen(false);
-  }, [pathname]);
+  }
 
   // Lock body scroll when mobile menu is open
   useEffect(() => {

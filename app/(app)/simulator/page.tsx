@@ -7,7 +7,6 @@ import {
   TrendingDown,
   CandlestickChart,
   LineChart as LineIcon,
-  Star,
   Building2,
   BarChart3,
   Clock,
@@ -16,7 +15,7 @@ import { StockChart, type CandlePoint } from "@/components/simulator/stock-chart
 import { OrderTicket } from "@/components/simulator/order-ticket";
 import { toCandles } from "@/lib/candles";
 import { stocks, SIMULATION_DISCLAIMER, SAMPLE_SNAPSHOT_DATE, type Stock } from "@/lib/sample-data";
-import { formatINR, formatINRPrice, formatMarketCap, formatPct } from "@/lib/format";
+import { formatINRPrice, formatMarketCap, formatPct } from "@/lib/format";
 import { Sparkline } from "@/components/charts/sparkline";
 import { useSound } from "@/components/providers/sound-provider";
 import { Reveal } from "@/components/motion/reveal";

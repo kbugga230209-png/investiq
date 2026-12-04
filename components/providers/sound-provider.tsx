@@ -4,16 +4,15 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
-  useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
-  hydrateSoundPreference,
   isSoundEnabled,
   playSound,
   setSoundEnabled as persistSoundEnabled,
+  subscribeSoundEnabled,
   type SoundCue,
 } from "@/lib/sfx";
 
@@ -27,25 +26,23 @@ interface SoundContextValue {
 const SoundContext = createContext<SoundContextValue | null>(null);
 
 /**
- * Global sound controller. Sound is OFF by default; the user opts in.
- * Never autoplays — `play` is a no-op until enabled by the user.
+ * Global sound controller backed by an external store (localStorage).
+ * Sound is OFF by default; the user opts in. Never autoplays — `play` is a
+ * no-op until enabled by the user.
  */
 export function SoundProvider({ children }: { children: ReactNode }) {
-  const [enabled, setEnabledState] = useState(false);
-
-  useEffect(() => {
-    setEnabledState(hydrateSoundPreference());
-  }, []);
+  const enabled = useSyncExternalStore(
+    subscribeSoundEnabled,
+    () => isSoundEnabled(),
+    () => false,
+  );
 
   const setEnabled = useCallback((v: boolean) => {
     persistSoundEnabled(v);
-    setEnabledState(v);
   }, []);
 
   const toggle = useCallback(() => {
-    const next = !isSoundEnabled();
-    persistSoundEnabled(next);
-    setEnabledState(next);
+    persistSoundEnabled(!isSoundEnabled());
   }, []);
 
   const play = useCallback((cue: SoundCue) => {
@@ -64,14 +61,12 @@ export function SoundProvider({ children }: { children: ReactNode }) {
 
 export function useSound(): SoundContextValue {
   const ctx = useContext(SoundContext);
-  if (!ctx) {
-    // Safe fallback when provider is absent (e.g. isolated storybook-like usage)
-    return {
-      enabled: false,
-      toggle: () => {},
-      setEnabled: () => {},
-      play: () => {},
-    };
-  }
-  return ctx;
+  if (ctx) return ctx;
+  // Safe fallback when provider is absent
+  return {
+    enabled: false,
+    toggle: () => {},
+    setEnabled: () => {},
+    play: () => {},
+  };
 }

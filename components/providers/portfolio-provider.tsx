@@ -4,9 +4,8 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
-  useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
@@ -28,16 +27,12 @@ interface PortfolioState {
   holdings: PortfolioHolding[];
   transactions: Transaction[];
   hydrated: boolean;
-  /** Execute a simulated buy. qty > 0, price > 0 */
   buy: (symbol: string, name: string, qty: number, price: number) => TradeResult;
-  /** Execute a simulated sell. Validates quantity against holdings. */
   sell: (symbol: string, qty: number, price: number) => TradeResult;
   reset: () => void;
 }
 
 const STORAGE_KEY = "investiq.portfolio.v1";
-
-const PortfolioContext = createContext<PortfolioState | null>(null);
 
 interface StoredState {
   cash: number;
@@ -45,32 +40,201 @@ interface StoredState {
   transactions: Transaction[];
 }
 
-function loadState(): StoredState | null {
-  if (typeof window === "undefined") return null;
+/* -------------------------------------------------------------------------- */
+/* External store — module-level so it survives HMR and is shared across       */
+/* subscribers. Mirrors what useSyncExternalStore expects (no setState in       */
+/* effects; subscribers are notified on every mutation).                        */
+/* -------------------------------------------------------------------------- */
+
+function initialState(): StoredState {
+  return {
+    cash: INITIAL_VIRTUAL_BALANCE,
+    holdings: initialHoldings,
+    transactions: initialTransactions,
+  };
+}
+
+let state: StoredState = initialState();
+let hydrated = false;
+const listeners = new Set<() => void>();
+
+function notify(): void {
+  for (const cb of listeners) cb();
+}
+
+function loadFromStorage(): void {
+  if (hydrated || typeof window === "undefined") return;
+  hydrated = true;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
+    if (!raw) return;
     const parsed = JSON.parse(raw) as StoredState;
     if (
-      typeof parsed.cash !== "number" ||
-      !Array.isArray(parsed.holdings) ||
-      !Array.isArray(parsed.transactions)
+      typeof parsed.cash === "number" &&
+      Array.isArray(parsed.holdings) &&
+      Array.isArray(parsed.transactions)
     ) {
-      return null;
+      state = parsed;
     }
-    return parsed;
   } catch {
-    return null;
+    /* corrupt storage — fall back to initial state */
   }
 }
 
-function saveState(state: StoredState): void {
+function persist(): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     /* storage unavailable — state stays session-only */
   }
 }
+
+function subscribe(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
+function getSnapshot(): StoredState & { hydrated: boolean } {
+  loadFromStorage();
+  return { ...state, hydrated };
+}
+
+function getServerSnapshot(): StoredState & { hydrated: boolean } {
+  return { ...initialState(), hydrated: false };
+}
+
+/* ------------------------------ Actions ---------------------------------- */
+
+function buy(
+  symbol: string,
+  name: string,
+  qty: number,
+  price: number,
+): TradeResult {
+  if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) {
+    return { ok: false, message: "Quantity must be a whole number above 0." };
+  }
+  if (!Number.isFinite(price) || price <= 0) {
+    return { ok: false, message: "Invalid price." };
+  }
+  const cost = qty * price;
+  if (cost > state.cash) {
+    return {
+      ok: false,
+      message: `Insufficient virtual balance — need ₹${cost.toFixed(2)}, have ₹${state.cash.toFixed(2)}.`,
+    };
+  }
+
+  const existing = state.holdings.find((h) => h.symbol === symbol);
+  let holdings: PortfolioHolding[];
+  if (existing) {
+    const totalQty = existing.qty + qty;
+    const avg =
+      (existing.avgBuyPrice * existing.qty + price * qty) / totalQty;
+    holdings = state.holdings.map((h) =>
+      h.symbol === symbol
+        ? {
+            ...h,
+            qty: totalQty,
+            avgBuyPrice: Number(avg.toFixed(2)),
+            currentPrice: price,
+          }
+        : h,
+    );
+  } else {
+    holdings = [
+      ...state.holdings,
+      {
+        symbol,
+        name,
+        qty,
+        avgBuyPrice: price,
+        currentPrice: price,
+        dayChangePct: 0,
+      },
+    ];
+  }
+
+  const tx: Transaction = {
+    id: `tx-${Date.now()}`,
+    date: new Date().toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }),
+    type: "buy",
+    symbol,
+    description: `Bought ${qty} share${qty > 1 ? "s" : ""}`,
+    qty,
+    price,
+    amount: -cost,
+  };
+
+  state = { cash: state.cash - cost, holdings, transactions: [tx, ...state.transactions] };
+  persist();
+  notify();
+  return { ok: true, message: `Bought ${qty} ${symbol} at ₹${price.toFixed(2)}.` };
+}
+
+function sell(symbol: string, qty: number, price: number): TradeResult {
+  if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) {
+    return { ok: false, message: "Quantity must be a whole number above 0." };
+  }
+  const holding = state.holdings.find((h) => h.symbol === symbol);
+  if (!holding) {
+    return { ok: false, message: `You don't hold ${symbol}.` };
+  }
+  if (qty > holding.qty) {
+    return {
+      ok: false,
+      message: `Only ${holding.qty} share${holding.qty > 1 ? "s" : ""} available.`,
+    };
+  }
+
+  const proceeds = qty * price;
+  const holdings = state.holdings
+    .map((h) =>
+      h.symbol === symbol ? { ...h, qty: h.qty - qty, currentPrice: price } : h,
+    )
+    .filter((h) => h.qty > 0);
+
+  const tx: Transaction = {
+    id: `tx-${Date.now()}`,
+    date: new Date().toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }),
+    type: "sell",
+    symbol,
+    description: `Sold ${qty} share${qty > 1 ? "s" : ""}`,
+    qty,
+    price,
+    amount: proceeds,
+  };
+
+  state = { cash: state.cash + proceeds, holdings, transactions: [tx, ...state.transactions] };
+  persist();
+  notify();
+  return { ok: true, message: `Sold ${qty} ${symbol} at ₹${price.toFixed(2)}.` };
+}
+
+function reset(): void {
+  state = initialState();
+  hydrated = true;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+  notify();
+}
+
+/* -------------------------------------------------------------------------- */
+
+const PortfolioContext = createContext<PortfolioState | null>(null);
 
 /**
  * Client-side virtual portfolio engine.
@@ -79,159 +243,30 @@ function saveState(state: StoredState): void {
  * localStorage per browser — no server, no real money.
  */
 export function PortfolioProvider({ children }: { children: ReactNode }) {
-  const [cash, setCash] = useState(INITIAL_VIRTUAL_BALANCE);
-  const [holdings, setHoldings] = useState<PortfolioHolding[]>(initialHoldings);
-  const [transactions, setTransactions] = useState<Transaction[]>(
-    initialTransactions,
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+
+  const buyCb = useCallback(
+    (symbol: string, name: string, qty: number, price: number) =>
+      buy(symbol, name, qty, price),
+    [],
   );
-  const [hydrated, setHydrated] = useState(false);
-
-  // Hydrate from localStorage after mount
-  useEffect(() => {
-    const stored = loadState();
-    if (stored) {
-      setCash(stored.cash);
-      setHoldings(stored.holdings);
-      setTransactions(stored.transactions);
-    }
-    setHydrated(true);
-  }, []);
-
-  // Persist on change (after hydration)
-  useEffect(() => {
-    if (!hydrated) return;
-    saveState({ cash, holdings, transactions });
-  }, [hydrated, cash, holdings, transactions]);
-
-  const buy = useCallback(
-    (symbol: string, name: string, qty: number, price: number): TradeResult => {
-      if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) {
-        return { ok: false, message: "Quantity must be a whole number above 0." };
-      }
-      if (!Number.isFinite(price) || price <= 0) {
-        return { ok: false, message: "Invalid price." };
-      }
-      const cost = qty * price;
-      if (cost > cash) {
-        return {
-          ok: false,
-          message: `Insufficient virtual balance — need ${cost.toFixed(2)}, have ${cash.toFixed(2)}.`,
-        };
-      }
-
-      setCash((c) => c - cost);
-      setHoldings((prev) => {
-        const existing = prev.find((h) => h.symbol === symbol);
-        if (existing) {
-          const totalQty = existing.qty + qty;
-          const avg =
-            (existing.avgBuyPrice * existing.qty + price * qty) / totalQty;
-          return prev.map((h) =>
-            h.symbol === symbol
-              ? {
-                  ...h,
-                  qty: totalQty,
-                  avgBuyPrice: Number(avg.toFixed(2)),
-                  currentPrice: price,
-                }
-              : h,
-          );
-        }
-        return [
-          ...prev,
-          {
-            symbol,
-            name,
-            qty,
-            avgBuyPrice: price,
-            currentPrice: price,
-            dayChangePct: 0,
-          },
-        ];
-      });
-
-      const tx: Transaction = {
-        id: `tx-${Date.now()}`,
-        date: new Date().toLocaleDateString("en-IN", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        }),
-        type: "buy",
-        symbol,
-        description: `Bought ${qty} share${qty > 1 ? "s" : ""}`,
-        qty,
-        price,
-        amount: -cost,
-      };
-      setTransactions((prev) => [tx, ...prev]);
-      return { ok: true, message: `Bought ${qty} ${symbol} at ₹${price.toFixed(2)}.` };
-    },
-    [cash],
+  const sellCb = useCallback(
+    (symbol: string, qty: number, price: number) => sell(symbol, qty, price),
+    [],
   );
-
-  const sell = useCallback(
-    (symbol: string, qty: number, price: number): TradeResult => {
-      if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) {
-        return { ok: false, message: "Quantity must be a whole number above 0." };
-      }
-      const holding = holdings.find((h) => h.symbol === symbol);
-      if (!holding) {
-        return { ok: false, message: `You don't hold ${symbol}.` };
-      }
-      if (qty > holding.qty) {
-        return {
-          ok: false,
-          message: `Only ${holding.qty} share${holding.qty > 1 ? "s" : ""} available.`,
-        };
-      }
-
-      const proceeds = qty * price;
-      setCash((c) => c + proceeds);
-      setHoldings((prev) =>
-        prev
-          .map((h) =>
-            h.symbol === symbol
-              ? { ...h, qty: h.qty - qty, currentPrice: price }
-              : h,
-          )
-          .filter((h) => h.qty > 0),
-      );
-
-      const tx: Transaction = {
-        id: `tx-${Date.now()}`,
-        date: new Date().toLocaleDateString("en-IN", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        }),
-        type: "sell",
-        symbol,
-        description: `Sold ${qty} share${qty > 1 ? "s" : ""}`,
-        qty,
-        price,
-        amount: proceeds,
-      };
-      setTransactions((prev) => [tx, ...prev]);
-      return { ok: true, message: `Sold ${qty} ${symbol} at ₹${price.toFixed(2)}.` };
-    },
-    [holdings],
-  );
-
-  const reset = useCallback(() => {
-    setCash(INITIAL_VIRTUAL_BALANCE);
-    setHoldings(initialHoldings);
-    setTransactions(initialTransactions);
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      /* ignore */
-    }
-  }, []);
+  const resetCb = useCallback(() => reset(), []);
 
   const value = useMemo(
-    () => ({ cash, holdings, transactions, hydrated, buy, sell, reset }),
-    [cash, holdings, transactions, hydrated, buy, sell, reset],
+    () => ({
+      cash: snapshot.cash,
+      holdings: snapshot.holdings,
+      transactions: snapshot.transactions,
+      hydrated: snapshot.hydrated,
+      buy: buyCb,
+      sell: sellCb,
+      reset: resetCb,
+    }),
+    [snapshot, buyCb, sellCb, resetCb],
   );
 
   return (

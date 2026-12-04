@@ -65,11 +65,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { enabled: soundOn, toggle: toggleSound } = useSound();
+  const [prevPath, setPrevPath] = useState(pathname);
 
-  // Close drawer on route change
-  useEffect(() => {
+  // Close drawer on route change (render-time adjustment, no effect)
+  if (prevPath !== pathname) {
+    setPrevPath(pathname);
     setDrawerOpen(false);
-  }, [pathname]);
+  }
 
   useEffect(() => {
     document.body.style.overflow = drawerOpen ? "hidden" : "";

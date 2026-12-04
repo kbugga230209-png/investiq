@@ -1,17 +1,10 @@
-"use client";
-
-import { useEffect, useState } from "react";
-
 /**
- * Renders the current year client-side — avoids unstable `new Date()` reads
- * during static prerendering (Next.js 16 requirement).
+ * Build-time year — evaluated once at module load, so the value is stable
+ * across prerender passes (Next.js 16 forbids render-phase new Date()).
+ * Refreshed on every deploy/build.
  */
+const YEAR = new Date().getFullYear();
+
 export function CopyrightYear() {
-  const [year, setYear] = useState<number | null>(null);
-
-  useEffect(() => {
-    setYear(new Date().getFullYear());
-  }, []);
-
-  return <span>{year ?? "2026"}</span>;
+  return <span>{YEAR}</span>;
 }

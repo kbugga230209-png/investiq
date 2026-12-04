@@ -28,6 +28,21 @@ let ctx: AudioContext | null = null;
 let enabled = false; // disabled by default — opt-in only
 let hydrated = false;
 
+/** External-store subscribers (React useSyncExternalStore). */
+const listeners = new Set<() => void>();
+
+/** Subscribe to sound-preference changes. Returns an unsubscribe function. */
+export function subscribeSoundEnabled(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
+function notifyListeners(): void {
+  for (const cb of listeners) cb();
+}
+
 function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
   try {
@@ -74,6 +89,7 @@ export function setSoundEnabled(value: boolean): void {
     // Warm up the AudioContext inside the user's click gesture
     getAudioContext();
   }
+  notifyListeners();
 }
 
 interface ToneSpec {
