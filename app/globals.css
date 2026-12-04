@@ -1,26 +1,331 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * InvestIQ design system — dark-first premium fintech.
+ * Palette: deep charcoal near-black + sophisticated electric emerald.
+ * All tokens follow shadcn/ui conventions so components stay compatible.
+ */
 
 @theme inline {
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
+
+  @keyframes shimmer {
+    from {
+      background-position: -200% 0;
+    }
+    to {
+      background-position: 200% 0;
+    }
+  }
+
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.45;
+      transform: scale(0.82);
+    }
+  }
+
+  @keyframes float-y {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+
+  @keyframes aurora {
+    0%,
+    100% {
+      opacity: 0.5;
+      transform: translate3d(-4%, -2%, 0) scale(1);
+    }
+    50% {
+      opacity: 0.85;
+      transform: translate3d(4%, 3%, 0) scale(1.06);
+    }
+  }
+
+  @keyframes draw-line {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  --animate-marquee: marquee 42s linear infinite;
+  --animate-marquee-fast: marquee 26s linear infinite;
+  --animate-shimmer: shimmer 2.4s linear infinite;
+  --animate-pulse-dot: pulse-dot 2s ease-in-out infinite;
+  --animate-float-y: float-y 6s ease-in-out infinite;
+  --animate-aurora: aurora 14s ease-in-out infinite;
+  --animate-draw-line: draw-line 1.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+
+  --font-sans: var(--font-geist);
+  --font-mono: var(--font-geist-mono);
+  --font-serif: var(--font-instrument);
+  --font-heading: var(--font-geist);
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --color-warning: var(--warning);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root {
+  color-scheme: dark;
+
+  --background: #0a0c0b;
+  --foreground: #e9efec;
+
+  --card: #101413;
+  --card-foreground: #e9efec;
+
+  --popover: #141918;
+  --popover-foreground: #e9efec;
+
+  --primary: #10df8e;
+  --primary-foreground: #06130d;
+
+  --secondary: #17201d;
+  --secondary-foreground: #d7e0db;
+
+  --muted: #141a18;
+  --muted-foreground: #8a968f;
+
+  --accent: #17201d;
+  --accent-foreground: #e9efec;
+
+  --destructive: #ff6b7a;
+  --destructive-foreground: #0a0c0b;
+
+  --border: #1f2724;
+  --input: #242e2a;
+  --ring: rgba(16, 223, 142, 0.55);
+
+  --positive: #16e08f;
+  --negative: #ff6b7a;
+  --warning: #f5b944;
+
+  --chart-1: #10df8e;
+  --chart-2: #4fd1c5;
+  --chart-3: #f5b944;
+  --chart-4: #a78bfa;
+  --chart-5: #ff7a85;
+
+  --radius: 0.75rem;
+
+  --sidebar: #0c100e;
+  --sidebar-foreground: #e9efec;
+  --sidebar-primary: #10df8e;
+  --sidebar-primary-foreground: #06130d;
+  --sidebar-accent: #17201d;
+  --sidebar-accent-foreground: #e9efec;
+  --sidebar-border: #1f2724;
+  --sidebar-ring: rgba(16, 223, 142, 0.55);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans scroll-smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: rgba(16, 223, 142, 0.28);
+    color: #f4fffa;
+  }
+
+  /* Refined thin scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #2a3531 transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: #2a3531;
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: #3a4742;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* ---------------------------------------------------------------------------
+ * Custom utilities & effects
+ * ------------------------------------------------------------------------ */
+
+/* Subtle engineering grid used behind hero / section headers */
+.bg-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, black 30%, transparent 75%);
+}
+
+/* Faint film grain for depth on large dark surfaces */
+.noise-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
+/* Restrained glass surface — used sparingly on floating elements */
+.glass {
+  background: rgba(16, 20, 19, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.text-gradient-emerald {
+  background: linear-gradient(100deg, #e9ffef 8%, #7bf7c4 42%, #10df8e 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.text-gradient-muted {
+  background: linear-gradient(180deg, #e9efec 30%, #9fb0a8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Soft emerald glow behind key elements */
+.glow-emerald {
+  box-shadow:
+    0 0 0 1px rgba(16, 223, 142, 0.14),
+    0 12px 48px -12px rgba(16, 223, 142, 0.35);
+}
+
+.text-shadow-glow {
+  text-shadow: 0 0 42px rgba(16, 223, 142, 0.35);
+}
+
+/* Shimmer sweep for loading / skeleton states */
+.shimmer {
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.06) 50%,
+    transparent 70%
+  );
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+}
+
+/* Hairline separators with gradient fade */
+.separator-fade {
+  height: 1px;
+  background: linear-gradient(
+    to right,
+    transparent,
+    rgba(255, 255, 255, 0.1) 20%,
+    rgba(255, 255, 255, 0.1) 80%,
+    transparent
+  );
+}
+
+/* Positive/negative pill backgrounds for financial figures */
+.pill-positive {
+  background: rgba(22, 224, 143, 0.1);
+  color: var(--positive);
+}
+.pill-negative {
+  background: rgba(255, 107, 122, 0.1);
+  color: var(--negative);
+}
+
+/* Tabular numerals for prices, percentages and tables */
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* Accessibility: honor reduced motion across all animations */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
