@@ -66,12 +66,17 @@ Status legend: ⬜ not provided · ✅ provided (date)
 | 6.3 | Per-page `canonical` / `og:url` SEO tags | ⬜ |
 | 6.4 | Custom email domain for 2.x addresses (e.g. `support@investiq.in`) | ⬜ |
 
-## 7. Backend (Supabase) — required before real accounts
+## 7. Backend (Supabase — payments only, per local-first architecture)
+
+> Personal data (portfolio, academy, journal) stays on-device — see
+> `docs/architecture/P0-AUDIT.md`. Supabase is used **only** for payment records,
+> subscriptions and entitlements.
 
 | # | Item | Notes | Status |
 |---|---|---|---|
-| 7.1 | Create the InvestIQ Supabase project (name / region `ap-south-1` / plan / DB password) | Only a paused, unrelated `bharatbite` project exists in the connected account — see `M4-SUPABASE-PLAN.md` §7 | ⬜ |
-| 7.2 | Apply `supabase/migrations/0001_init.sql` (schema + RLS + RPCs) | File is review-ready; not yet executed anywhere | ⬜ |
-| 7.3 | Add `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` to Vercel; keep service-role key server-only | Never in client bundles or GitHub | ⬜ |
-| 7.4 | Decide: migrate existing browser demo portfolios on signup, or seed-only (recommended) | `M4-SUPABASE-PLAN.md` §7.2 | ⬜ |
-| 7.5 | Verify RLS deny-by-default (anon cannot read money tables) | Acceptance criteria in `M4-SUPABASE-PLAN.md` §8 | ⬜ |
+| 7.1 | Create the InvestIQ Supabase project (name / region `ap-south-1` / plan / DB password) | Only a paused, unrelated `bharatbite` project exists — required before P2 | ⬜ |
+| 7.2 | Apply the **payment-only** schema `supabase/proposed/0001_payments.sql` (RLS deny-by-default; service-role writes) | ⚠ never apply the superseded `supabase/migrations/0001_init.sql` | ⬜ |
+| 7.3 | Add server env vars (names only in repo): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `ENTITLEMENT_SIGNING_SECRET` | values live only in Vercel server env — never `NEXT_PUBLIC_*`, never GitHub | ⬜ |
+| 7.4 | Verify RLS deny-by-default (anon role can read/write nothing; `validate_entitlement` is the only read path) | acceptance in P0 audit §4 | ⬜ |
+| 7.5 | Confirm no financial/portfolio data ever lands in Supabase (architecture test) | local-first decision | ⬜ |
+

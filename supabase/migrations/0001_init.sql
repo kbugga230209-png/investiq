@@ -1,4 +1,13 @@
 -- =====================================================================
+-- ⚠ SUPERSEDED (4 Dec 2026) — DO NOT APPLY
+-- This draft stored wallets/holdings/transactions/journal/academy in
+-- Supabase. The adopted local-first architecture keeps ALL personal
+-- data in the user's local IndexedDB; Supabase is payments-only.
+-- Use supabase/proposed/0001_payments.sql instead.
+-- See docs/architecture/P0-AUDIT.md.
+-- =====================================================================
+
+-- =====================================================================
 -- InvestIQ — baseline schema (M4 migration plan, phase P2)
 -- Review file: NOT yet applied to any project (see M4-SUPABASE-PLAN.md §7).
 --

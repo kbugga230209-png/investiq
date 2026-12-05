@@ -1,5 +1,12 @@
 # InvestIQ — M4: Backend Audit & Supabase Migration Plan
 
+> ## ⚠ SUPERSEDED (4 Dec 2026 — local-first architecture decision)
+> This plan proposed storing wallets, holdings, ledgers, journal and academy data in
+> Supabase. The finalized architecture keeps **all personal data in the user's local
+> IndexedDB** and limits Supabase to **payments/subscriptions/entitlements only**.
+> See `docs/architecture/P0-AUDIT.md` and `docs/architecture/P0-MIGRATION-REPORT.md`.
+> **Do not implement this document.** Retained for history.
+
 **Scope:** audit of everything that currently relies on client-only storage, and a phased
 plan to move sensitive state server-side on Supabase (auth, profiles, learning, quiz,
 virtual wallet, immutable ledger, orders, holdings, journal, challenges, subscriptions,
