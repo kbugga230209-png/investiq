@@ -11,6 +11,8 @@ import {
   YAxis,
 } from "recharts";
 import { portfolioHistory } from "@/lib/sample-data";
+import { usePortfolio } from "@/components/providers/portfolio-provider";
+import { portfolioTotal } from "@/lib/trading";
 import { formatINR } from "@/lib/format";
 
 const labels = (() => {
@@ -51,11 +53,18 @@ function CustomTooltip({ active, payload }: TooltipProps) {
 /** 30-day virtual portfolio value area chart (recharts). */
 export function EquityChart({ className }: { className?: string }) {
   const reduce = useReducedMotion();
+  // End the 30-day series at the LIVE portfolio total (cash + holdings), so the
+  // chart always terminates at the same value the stat cards show.
+  const { cash, holdings } = usePortfolio();
+  const total = portfolioTotal(holdings, cash);
+  const chartData = data.map((d, i) =>
+    i === data.length - 1 ? { ...d, value: total } : d,
+  );
 
   return (
     <div className={className}>
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+        <AreaChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id="equityFill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#10df8e" stopOpacity={0.28} />

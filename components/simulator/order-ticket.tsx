@@ -43,7 +43,7 @@ export function OrderTicket({ stock }: OrderTicketProps) {
 
     const res =
       side === "buy"
-        ? buy(stock.symbol, stock.name, qtyNum, stock.price)
+        ? buy(stock.symbol, stock.name, qtyNum, stock.price, stock.changePct)
         : sell(stock.symbol, qtyNum, stock.price);
 
     setResult(res);

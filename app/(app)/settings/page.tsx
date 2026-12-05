@@ -234,8 +234,8 @@ export default function SettingsPage() {
                     Reset virtual portfolio
                   </p>
                   <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-                    Restores the starting balance of ₹1,00,000 virtual currency
-                    and the sample holdings. Your simulated trades will be
+                    Restores the original sample portfolio (built from a
+                    ₹1,00,000 virtual deposit). Your simulated trades will be
                     deleted.
                   </p>
                 </div>

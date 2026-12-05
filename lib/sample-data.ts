@@ -12,6 +12,15 @@ export const SIMULATION_DISCLAIMER =
 
 export const SAMPLE_SNAPSHOT_DATE = "3 Dec 2026, 3:30 PM IST";
 
+import {
+  replayLedger,
+  unrealisedPnl,
+  todayChange,
+  investedValue,
+  portfolioTotal,
+  allocationFrom,
+} from "./trading";
+
 /* -------------------------------------------------------------------------- */
 /* Types                                                                       */
 /* -------------------------------------------------------------------------- */
@@ -42,7 +51,7 @@ export interface PortfolioHolding {
 export interface Transaction {
   id: string;
   date: string;
-  type: "buy" | "sell" | "dividend" | "reward";
+  type: "buy" | "sell" | "dividend" | "reward" | "deposit";
   symbol: string;
   description: string;
   qty?: number;
@@ -164,32 +173,73 @@ export function getStock(symbol: string): Stock | undefined {
 /* Virtual portfolio (currency: IQ Coins — virtual, not real money)            */
 /* -------------------------------------------------------------------------- */
 
-export const INITIAL_VIRTUAL_BALANCE = 100000; // ₹1,00,000 in virtual currency
+export const INITIAL_VIRTUAL_BALANCE = 100000; // ₹1,00,000 virtual deposit — the demo account's starting balance
 
-export const portfolioHoldings: PortfolioHolding[] = [
-  { symbol: "RELIANCE", name: "Reliance Industries", qty: 20, avgBuyPrice: 1402.1, currentPrice: 1482.35, dayChangePct: 1.24 },
-  { symbol: "HDFCBANK", name: "HDFC Bank", qty: 35, avgBuyPrice: 1688.0, currentPrice: 1734.5, dayChangePct: 0.42 },
-  { symbol: "INFY", name: "Infosys", qty: 25, avgBuyPrice: 1955.4, currentPrice: 1895.2, dayChangePct: -1.12 },
-  { symbol: "SBIN", name: "State Bank of India", qty: 60, avgBuyPrice: 845.75, currentPrice: 892.4, dayChangePct: 1.58 },
-  { symbol: "ITC", name: "ITC", qty: 80, avgBuyPrice: 458.2, currentPrice: 476.85, dayChangePct: 0.27 },
-  { symbol: "TATAMOTORS", name: "Tata Motors", qty: 30, avgBuyPrice: 815.0, currentPrice: 782.55, dayChangePct: -1.46 },
-];
-
+/**
+ * Sample transaction ledger (newest first). This is the CANONICAL demo state:
+ * every cash balance, holding, P&L figure and chart below is produced by
+ * replaying this ledger through `lib/trading.ts` and marking positions to the
+ * sample market snapshot — one consistent state, no hand-maintained totals.
+ *
+ * Chronological order (oldest first): deposit ₹1,00,000 → six buys → quiz
+ * reward + dividend → three sells (2 winners, 1 loser) → challenge reward.
+ */
 export const transactions: Transaction[] = [
-  { id: "t-1", date: "3 Dec 2026", type: "buy", symbol: "SBIN", description: "Bought 20 shares", qty: 20, price: 879.2, amount: -17584 },
-  { id: "t-2", date: "2 Dec 2026", type: "reward", symbol: "—", description: "Completed quiz: Risk & Diversification", amount: 250 },
-  { id: "t-3", date: "30 Nov 2026", type: "sell", symbol: "TATAMOTORS", description: "Sold 10 shares", qty: 10, price: 801.4, amount: 8014 },
-  { id: "t-4", date: "26 Nov 2026", type: "buy", symbol: "RELIANCE", description: "Bought 8 shares", qty: 8, price: 1438.5, amount: -11508 },
-  { id: "t-5", date: "23 Nov 2026", type: "dividend", symbol: "ITC", description: "Simulated dividend credit", amount: 640 },
-  { id: "t-6", date: "19 Nov 2026", type: "buy", symbol: "HDFCBANK", description: "Bought 15 shares", qty: 15, price: 1662.3, amount: -24934.5 },
-  { id: "t-7", date: "16 Nov 2026", type: "reward", symbol: "—", description: "Challenge completed: First 5 trades", amount: 500 },
+  { id: "t-13", date: "2 Dec 2026", type: "reward", symbol: "—", description: "Challenge completed: First 5 trades", amount: 500 },
+  { id: "t-12", date: "1 Dec 2026", type: "sell", symbol: "TATAMOTORS", description: "Sold 5 shares", qty: 5, price: 801.4, amount: 4007 },
+  { id: "t-11", date: "30 Nov 2026", type: "sell", symbol: "SBIN", description: "Sold 3 shares", qty: 3, price: 905.0, amount: 2715 },
+  { id: "t-10", date: "28 Nov 2026", type: "sell", symbol: "RELIANCE", description: "Sold 5 shares", qty: 5, price: 1510.0, amount: 7550 },
+  { id: "t-09", date: "27 Nov 2026", type: "dividend", symbol: "ITC", description: "Simulated dividend credit", amount: 640 },
+  { id: "t-08", date: "26 Nov 2026", type: "reward", symbol: "—", description: "Completed quiz: Risk & Diversification", amount: 250 },
+  { id: "t-07", date: "24 Nov 2026", type: "buy", symbol: "SBIN", description: "Bought 8 shares", qty: 8, price: 845.75, amount: -6766 },
+  { id: "t-06", date: "21 Nov 2026", type: "buy", symbol: "ITC", description: "Bought 5 shares", qty: 5, price: 491.6, amount: -2458 },
+  { id: "t-05", date: "19 Nov 2026", type: "buy", symbol: "TATAMOTORS", description: "Bought 10 shares", qty: 10, price: 815.0, amount: -8150 },
+  { id: "t-04", date: "17 Nov 2026", type: "buy", symbol: "INFY", description: "Bought 5 shares", qty: 5, price: 1955.4, amount: -9777 },
+  { id: "t-03", date: "13 Nov 2026", type: "buy", symbol: "HDFCBANK", description: "Bought 10 shares", qty: 10, price: 1688.0, amount: -16880 },
+  { id: "t-02", date: "11 Nov 2026", type: "buy", symbol: "RELIANCE", description: "Bought 20 shares", qty: 20, price: 1402.1, amount: -28042 },
+  { id: "t-01", date: "8 Nov 2026", type: "deposit", symbol: "—", description: "Initial virtual balance credited", amount: 100000 },
 ];
 
-/** 30-day portfolio value series ending at the current valuation. */
-export const portfolioHistory = (() => {
-  const base = 118450;
-  return generateHistory(base, 30, 7, 0.012);
-})();
+/** Replayed seed state — cash, holdings and P&L derived from the ledger above. */
+export const sampleSeed = replayLedger(transactions, (symbol) => {
+  const s = getStock(symbol);
+  return s ? { name: s.name, price: s.price, dayChangePct: s.changePct } : undefined;
+});
+
+export const portfolioHoldings: PortfolioHolding[] = sampleSeed.holdings;
+
+/* -------------------------------------------------------------------------- */
+/* Performance summary (simulated — derived from the replayed seed state)      */
+/* -------------------------------------------------------------------------- */
+
+const unreal = unrealisedPnl(sampleSeed.holdings);
+const today = todayChange(sampleSeed.holdings);
+
+export const performanceStats = {
+  totalValue: portfolioTotal(sampleSeed.holdings, sampleSeed.cash),
+  totalInvested: investedValue(sampleSeed.holdings),
+  unrealisedPnl: unreal.amount,
+  unrealisedPnlPct: unreal.pct,
+  realisedPnl: sampleSeed.realisedPnl,
+  todayChange: today.amount,
+  todayChangePct: today.pct,
+  /** Derived from the ledger's sells (winning sells / total sells). */
+  winRate: sampleSeed.sells > 0 ? Math.round((sampleSeed.wins / sampleSeed.sells) * 100) : 0,
+  totalTrades: sampleSeed.trades,
+  /** Demo-cohort game stat — not derivable from the ledger. */
+  rankPercentile: 72,
+  virtualBalance: sampleSeed.cash,
+  /** Demo game currency — unrelated to the ₹ virtual portfolio. */
+  coins: 3250,
+};
+
+/** 30-day portfolio value series ending at the seed state's total valuation. */
+export const portfolioHistory = generateHistory(performanceStats.totalValue, 30, 7, 0.012);
+
+/** Sector allocation (cash included) derived from the same seed state. */
+export const allocation = allocationFrom(sampleSeed.holdings, sampleSeed.cash, (symbol) =>
+  getStock(symbol)?.sector,
+);
 
 /* -------------------------------------------------------------------------- */
 /* Academy                                                                     */
@@ -354,30 +404,3 @@ export const journalEntries: JournalEntry[] = [
   { id: "j3", date: "26 Nov 2026", symbol: "TATAMOTORS", title: "Cutting a position that broke my rule", thesis: "I broke my own 8% stop rule before. This time the position closed below the moving average on volume — exited half to respect the process, not the prediction.", emotion: "Fearful", outcome: "Trimmed" },
 ];
 
-/* -------------------------------------------------------------------------- */
-/* Performance summary (simulated)                                            */
-/* -------------------------------------------------------------------------- */
-
-export const performanceStats = {
-  totalValue: 118450,
-  totalInvested: 112800,
-  unrealisedPnl: 5650,
-  unrealisedPnlPct: 5.01,
-  realisedPnl: 1240,
-  todayChange: 812,
-  todayChangePct: 0.69,
-  winRate: 64,
-  totalTrades: 34,
-  rankPercentile: 72,
-  virtualBalance: 41550,
-  coins: 3250,
-};
-
-export const allocation = [
-  { name: "Banking", value: 31, color: "var(--chart-1)" },
-  { name: "Energy", value: 25, color: "var(--chart-2)" },
-  { name: "IT", value: 16, color: "var(--chart-3)" },
-  { name: "FMCG", value: 12, color: "var(--chart-4)" },
-  { name: "Automobile", value: 10, color: "var(--chart-5)" },
-  { name: "Cash", value: 6, color: "#2a3531" },
-];

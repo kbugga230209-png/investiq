@@ -9,12 +9,13 @@ import {
   type ReactNode,
 } from "react";
 import {
-  INITIAL_VIRTUAL_BALANCE,
   portfolioHoldings as initialHoldings,
+  sampleSeed,
   transactions as initialTransactions,
   type PortfolioHolding,
   type Transaction,
 } from "@/lib/sample-data";
+import { applyBuy, applySell } from "@/lib/trading";
 
 interface TradeResult {
   ok: boolean;
@@ -27,7 +28,7 @@ interface PortfolioState {
   holdings: PortfolioHolding[];
   transactions: Transaction[];
   hydrated: boolean;
-  buy: (symbol: string, name: string, qty: number, price: number) => TradeResult;
+  buy: (symbol: string, name: string, qty: number, price: number, dayChangePct?: number) => TradeResult;
   sell: (symbol: string, qty: number, price: number) => TradeResult;
   reset: () => void;
 }
@@ -47,8 +48,10 @@ interface StoredState {
 /* -------------------------------------------------------------------------- */
 
 function initialState(): StoredState {
+  // Seed = replay of the sample ledger (lib/trading.ts): cash, holdings and
+  // transactions all come from ONE consistent demo state.
   return {
-    cash: INITIAL_VIRTUAL_BALANCE,
+    cash: sampleSeed.cash,
     holdings: initialHoldings,
     transactions: initialTransactions,
   };
@@ -132,51 +135,17 @@ function buy(
   name: string,
   qty: number,
   price: number,
+  dayChangePct = 0,
 ): TradeResult {
-  if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) {
-    return { ok: false, message: "Quantity must be a whole number above 0." };
+  const result = applyBuy(
+    { cash: state.cash, holdings: state.holdings },
+    { symbol, name, qty, price, dayChangePct },
+  );
+  if (!result.ok || !result.next) {
+    return { ok: false, message: result.message };
   }
-  if (!Number.isFinite(price) || price <= 0) {
-    return { ok: false, message: "Invalid price." };
-  }
+
   const cost = qty * price;
-  if (cost > state.cash) {
-    return {
-      ok: false,
-      message: `Insufficient virtual balance — need ₹${cost.toFixed(2)}, have ₹${state.cash.toFixed(2)}.`,
-    };
-  }
-
-  const existing = state.holdings.find((h) => h.symbol === symbol);
-  let holdings: PortfolioHolding[];
-  if (existing) {
-    const totalQty = existing.qty + qty;
-    const avg =
-      (existing.avgBuyPrice * existing.qty + price * qty) / totalQty;
-    holdings = state.holdings.map((h) =>
-      h.symbol === symbol
-        ? {
-            ...h,
-            qty: totalQty,
-            avgBuyPrice: Number(avg.toFixed(2)),
-            currentPrice: price,
-          }
-        : h,
-    );
-  } else {
-    holdings = [
-      ...state.holdings,
-      {
-        symbol,
-        name,
-        qty,
-        avgBuyPrice: price,
-        currentPrice: price,
-        dayChangePct: 0,
-      },
-    ];
-  }
-
   const tx: Transaction = {
     id: `tx-${Date.now()}`,
     date: new Date().toLocaleDateString("en-IN", {
@@ -192,34 +161,23 @@ function buy(
     amount: -cost,
   };
 
-  state = { cash: state.cash - cost, holdings, transactions: [tx, ...state.transactions] };
+  // Atomic swap of the whole state (cash + holdings + ledger move together).
+  state = { ...result.next, transactions: [tx, ...state.transactions] };
   persist();
   notify();
-  return { ok: true, message: `Bought ${qty} ${symbol} at ₹${price.toFixed(2)}.` };
+  return { ok: true, message: result.message };
 }
 
 function sell(symbol: string, qty: number, price: number): TradeResult {
-  if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) {
-    return { ok: false, message: "Quantity must be a whole number above 0." };
-  }
-  const holding = state.holdings.find((h) => h.symbol === symbol);
-  if (!holding) {
-    return { ok: false, message: `You don't hold ${symbol}.` };
-  }
-  if (qty > holding.qty) {
-    return {
-      ok: false,
-      message: `Only ${holding.qty} share${holding.qty > 1 ? "s" : ""} available.`,
-    };
+  const result = applySell(
+    { cash: state.cash, holdings: state.holdings },
+    { symbol, name: symbol, qty, price },
+  );
+  if (!result.ok || !result.next) {
+    return { ok: false, message: result.message };
   }
 
   const proceeds = qty * price;
-  const holdings = state.holdings
-    .map((h) =>
-      h.symbol === symbol ? { ...h, qty: h.qty - qty, currentPrice: price } : h,
-    )
-    .filter((h) => h.qty > 0);
-
   const tx: Transaction = {
     id: `tx-${Date.now()}`,
     date: new Date().toLocaleDateString("en-IN", {
@@ -235,10 +193,12 @@ function sell(symbol: string, qty: number, price: number): TradeResult {
     amount: proceeds,
   };
 
-  state = { cash: state.cash + proceeds, holdings, transactions: [tx, ...state.transactions] };
+  // Atomic swap — proceeds, position update and ledger entry land together.
+  state = { ...result.next, transactions: [tx, ...state.transactions] };
   persist();
   notify();
-  return { ok: true, message: `Sold ${qty} ${symbol} at ₹${price.toFixed(2)}.` };
+  // result.message includes the realised P&L for this sell.
+  return { ok: true, message: result.message };
 }
 
 function reset(): void {
@@ -266,8 +226,13 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   const buyCb = useCallback(
-    (symbol: string, name: string, qty: number, price: number) =>
-      buy(symbol, name, qty, price),
+    (
+      symbol: string,
+      name: string,
+      qty: number,
+      price: number,
+      dayChangePct?: number,
+    ) => buy(symbol, name, qty, price, dayChangePct),
     [],
   );
   const sellCb = useCallback(

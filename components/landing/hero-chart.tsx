@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
+import { performanceStats } from "@/lib/sample-data";
+import { formatINR } from "@/lib/format";
 
 interface Point {
   x: number;
@@ -168,7 +170,7 @@ export function HeroChart({ className }: { className?: string }) {
 
       // Price label at head
       if (progress > 0.05) {
-        const label = "₹1,18,450";
+        const label = formatINR(performanceStats.totalValue);
         ctx.font = "600 12px var(--font-geist-mono), ui-monospace, monospace";
         const tw = ctx.measureText(label).width;
         const lx = Math.min(hx + 14, width - tw - 24);

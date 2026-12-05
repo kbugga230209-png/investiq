@@ -22,6 +22,7 @@ import {
 import { Logo, LogoMark } from "@/components/brand/logo";
 import { useSound } from "@/components/providers/sound-provider";
 import { performanceStats, SIMULATION_DISCLAIMER } from "@/lib/sample-data";
+import { usePortfolio } from "@/components/providers/portfolio-provider";
 import { formatNumber } from "@/lib/format";
 import { playSound } from "@/lib/sfx";
 import { cn } from "@/lib/utils";
@@ -62,6 +63,7 @@ const navSections = [
  * slide-over drawer on mobile. Everything here navigates to real pages.
  */
 export function AppShell({ children }: { children: ReactNode }) {
+  const { cash } = usePortfolio();
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { enabled: soundOn, toggle: toggleSound } = useSound();
@@ -106,7 +108,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </div>
         <p className="mt-2 font-mono text-xl font-semibold text-foreground tnum">
-          ₹{formatNumber(performanceStats.virtualBalance)}
+          ₹{formatNumber(cash)}
         </p>
         <p className="mt-1 font-mono text-[11px] text-warning tnum">
           {formatNumber(performanceStats.coins)} IQ Coins

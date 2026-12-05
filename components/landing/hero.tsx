@@ -11,6 +11,9 @@ import {
   LineChart,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { performanceStats } from "@/lib/sample-data";
+import { formatINR, formatPct, formatSignedINR } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { HeroChart } from "./hero-chart";
 import { playSound } from "@/lib/sfx";
 
@@ -18,8 +21,8 @@ const floatingStats = [
   {
     icon: LineChart,
     label: "Virtual portfolio",
-    value: "₹1,18,450",
-    sub: "+5.01% all time",
+    value: formatINR(performanceStats.totalValue),
+    sub: `${formatPct(performanceStats.unrealisedPnlPct)} all time`,
     subClass: "text-positive",
     delay: 1.6,
     className: "left-0 top-4 sm:left-2 lg:-left-6",
@@ -181,15 +184,29 @@ export function Hero() {
                     Virtual portfolio value
                   </p>
                   <p className="mt-1 font-mono text-2xl font-semibold tnum text-foreground">
-                    ₹1,18,450
+                    {formatINR(performanceStats.totalValue)}
                   </p>
                 </div>
                 <div className="rounded-lg bg-primary/10 px-3 py-2 text-right">
-                  <p className="font-mono text-sm font-semibold text-positive tnum">
-                    +₹5,650
+                  <p
+                    className={cn(
+                      "font-mono text-sm font-semibold tnum",
+                      performanceStats.unrealisedPnl >= 0
+                        ? "text-positive"
+                        : "text-negative",
+                    )}
+                  >
+                    {formatSignedINR(performanceStats.unrealisedPnl)}
                   </p>
-                  <p className="font-mono text-xs text-positive tnum">
-                    +5.01%
+                  <p
+                    className={cn(
+                      "font-mono text-xs tnum",
+                      performanceStats.unrealisedPnl >= 0
+                        ? "text-positive"
+                        : "text-negative",
+                    )}
+                  >
+                    {formatPct(performanceStats.unrealisedPnlPct)}
                   </p>
                 </div>
               </div>

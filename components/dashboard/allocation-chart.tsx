@@ -1,7 +1,9 @@
 "use client";
 
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import { allocation } from "@/lib/sample-data";
+import { getStock } from "@/lib/sample-data";
+import { usePortfolio } from "@/components/providers/portfolio-provider";
+import { allocationFrom } from "@/lib/trading";
 
 interface TooltipProps {
   active?: boolean;
@@ -23,6 +25,11 @@ function CustomTooltip({ active, payload }: TooltipProps) {
 
 /** Donut chart of sector allocation (sample data). */
 export function AllocationChart({ className }: { className?: string }) {
+  const { cash, holdings } = usePortfolio();
+  const allocation = allocationFrom(holdings, cash, (symbol) =>
+    getStock(symbol)?.sector,
+  );
+
   return (
     <div className={className}>
       <ResponsiveContainer width="100%" height="100%">

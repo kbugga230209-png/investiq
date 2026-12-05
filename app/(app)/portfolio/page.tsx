@@ -336,7 +336,9 @@ export default function PortfolioPage() {
                             ? "S"
                             : tx.type === "reward"
                               ? "★"
-                              : "D"}
+                              : tx.type === "deposit"
+                                ? "₹"
+                                : "D"}
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium text-foreground">

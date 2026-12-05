@@ -11,7 +11,8 @@ import {
   performanceStats,
   SIMULATION_DISCLAIMER,
 } from "@/lib/sample-data";
-import { formatINR, formatINRPrice, formatPct } from "@/lib/format";
+import {
+  formatSignedINR, formatINR, formatINRPrice, formatPct } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /**
@@ -63,7 +64,14 @@ export function SimulatorPreview() {
                   <p className="font-mono text-lg font-semibold text-foreground tnum sm:text-xl">
                     {formatINR(performanceStats.totalValue)}
                   </p>
-                  <p className="font-mono text-xs text-positive tnum">
+                  <p
+                    className={cn(
+                      "font-mono text-xs tnum",
+                      performanceStats.unrealisedPnl >= 0
+                        ? "text-positive"
+                        : "text-negative",
+                    )}
+                  >
                     {formatPct(performanceStats.unrealisedPnlPct)} overall
                   </p>
                 </div>
@@ -80,7 +88,14 @@ export function SimulatorPreview() {
             <div className="grid grid-cols-2 gap-px border-b border-border bg-border sm:grid-cols-4">
               {[
                 { label: "Invested", value: formatINR(performanceStats.totalInvested) },
-                { label: "Unrealised P&L", value: `+${formatINR(performanceStats.unrealisedPnl)}`, cls: "text-positive" },
+                {
+                  label: "Unrealised P&L",
+                  value: formatSignedINR(performanceStats.unrealisedPnl),
+                  cls:
+                    performanceStats.unrealisedPnl >= 0
+                      ? "text-positive"
+                      : "text-negative",
+                },
                 { label: "Virtual cash", value: formatINR(performanceStats.virtualBalance) },
                 { label: "Win rate", value: `${performanceStats.winRate}%` },
               ].map((s) => (

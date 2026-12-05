@@ -16,56 +16,64 @@ import { AllocationChart } from "@/components/dashboard/allocation-chart";
 import { Sparkline } from "@/components/charts/sparkline";
 import { AnimatedCount, Reveal } from "@/components/motion/reveal";
 import {
-  portfolioHoldings,
   performanceStats,
-  allocation,
-  transactions,
+  getStock,
   challenges,
   SIMULATION_DISCLAIMER,
   SAMPLE_SNAPSHOT_DATE,
 } from "@/lib/sample-data";
+import { usePortfolio } from "@/components/providers/portfolio-provider";
+import { portfolioTotal, unrealisedPnl, todayChange, allocationFrom } from "@/lib/trading";
 import { formatINR, formatINRPrice, formatPct, formatSignedINR } from "@/lib/format";
 import { useSound } from "@/components/providers/sound-provider";
 import { cn } from "@/lib/utils";
 
-const statCards = [
-  {
-    label: "Portfolio value",
-    value: performanceStats.totalValue,
-    icon: Wallet,
-    sub: `${formatPct(performanceStats.todayChangePct)} today`,
-    subClass: performanceStats.todayChangePct >= 0 ? "text-positive" : "text-negative",
-    format: (n: number) => formatINR(n),
-  },
-  {
-    label: "Unrealised P&L",
-    value: performanceStats.unrealisedPnl,
-    icon: TrendingUp,
-    sub: `${formatPct(performanceStats.unrealisedPnlPct)} overall`,
-    subClass: "text-positive",
-    format: (n: number) => formatSignedINR(n),
-  },
-  {
-    label: "Win rate",
-    value: performanceStats.winRate,
-    icon: Target,
-    sub: `${performanceStats.totalTrades} simulated trades`,
-    subClass: "text-muted-foreground",
-    format: (n: number) => `${Math.round(n)}%`,
-  },
-  {
-    label: "Market percentile",
-    value: performanceStats.rankPercentile,
-    icon: Activity,
-    sub: "vs. other demo learners",
-    subClass: "text-muted-foreground",
-    format: (n: number) => `Top ${100 - Math.round(n)}%`,
-  },
-];
-
 export default function DashboardPage() {
   const { play } = useSound();
-  const topHoldings = [...portfolioHoldings]
+  const { cash, holdings, transactions } = usePortfolio();
+
+  // Live portfolio math — same engine as the simulator (lib/trading.ts).
+  const total = portfolioTotal(holdings, cash);
+  const unreal = unrealisedPnl(holdings);
+  const today = todayChange(holdings);
+  const allocation = allocationFrom(holdings, cash, (symbol) => getStock(symbol)?.sector);
+
+  const statCards = [
+    {
+      label: "Portfolio value",
+      value: total,
+      icon: Wallet,
+      sub: `${formatPct(today.pct)} today`,
+      subClass: today.pct >= 0 ? "text-positive" : "text-negative",
+      format: (n: number) => formatINR(n),
+    },
+    {
+      label: "Unrealised P&L",
+      value: unreal.amount,
+      icon: TrendingUp,
+      sub: `${formatPct(unreal.pct)} overall`,
+      subClass: unreal.amount >= 0 ? "text-positive" : "text-negative",
+      format: (n: number) => formatSignedINR(n),
+    },
+    {
+      label: "Win rate",
+      value: performanceStats.winRate,
+      icon: Target,
+      sub: `${performanceStats.totalTrades} simulated trades`,
+      subClass: "text-muted-foreground",
+      format: (n: number) => `${Math.round(n)}%`,
+    },
+    {
+      label: "Market percentile",
+      value: performanceStats.rankPercentile,
+      icon: Activity,
+      sub: "vs. other demo learners",
+      subClass: "text-muted-foreground",
+      format: (n: number) => `Top ${100 - Math.round(n)}%`,
+    },
+  ];
+
+  const topHoldings = [...holdings]
     .sort(
       (a, b) =>
         (b.currentPrice - b.avgBuyPrice) / b.avgBuyPrice -
@@ -325,7 +333,13 @@ export default function DashboardPage() {
                             : "bg-primary/10 text-primary",
                       )}
                     >
-                      {tx.type === "buy" ? "B" : tx.type === "sell" ? "S" : "★"}
+                      {tx.type === "buy"
+                        ? "B"
+                        : tx.type === "sell"
+                          ? "S"
+                          : tx.type === "deposit"
+                            ? "₹"
+                            : "★"}
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13px] font-medium text-foreground">
