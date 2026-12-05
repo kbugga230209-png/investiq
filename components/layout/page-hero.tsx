@@ -82,8 +82,8 @@ export function LegalContent({
         Last updated: <span className="text-foreground/90">{updated}</span>
         {" · "}
         <span className="text-warning">
-          Draft for review — highlighted placeholders await business details
-          you confirm before launch.
+          Draft for review — operator details and counsel review pending
+          before launch.
         </span>
       </p>
 
@@ -105,14 +105,5 @@ export function LegalContent({
         ))}
       </div>
     </div>
-  );
-}
-
-/** Inline marker for details the client must confirm. */
-export function Placeholder({ children }: { children: ReactNode }) {
-  return (
-    <span className="rounded bg-warning/12 px-1.5 py-0.5 text-[13px] font-medium text-warning decoration-wavy decoration-warning/50 underline-offset-2">
-      {children}
-    </span>
   );
 }

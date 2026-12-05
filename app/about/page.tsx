@@ -1,9 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  PublicPage,
-  Placeholder,
-} from "@/components/layout/page-hero";
+import { PublicPage } from "@/components/layout/page-hero";
 import { Reveal, Stagger } from "@/components/motion/reveal";
 import {
   GraduationCap,
@@ -123,7 +120,7 @@ export default function AboutPage() {
         ))}
       </Stagger>
 
-      {/* Who we are — placeholders for client confirmation */}
+      {/* Who we are — operator details pending confirmation */}
       <Reveal delay={0.1} className="mt-10">
         <section className="rounded-2xl border border-border bg-card p-6 sm:p-8">
           <h2 className="text-lg font-semibold tracking-tight text-foreground">
@@ -131,22 +128,15 @@ export default function AboutPage() {
           </h2>
           <div className="mt-4 space-y-3.5 text-sm leading-relaxed text-muted-foreground">
             <p>
-              InvestIQ is operated by{" "}
-              <Placeholder>
-                [Legal entity name — to be confirmed]
-              </Placeholder>
-              , a company incorporated in India with its registered office at{" "}
-              <Placeholder>[Registered address — to be confirmed]</Placeholder>.
-            </p>
-            <p>
-              Contact:{" "}
-              <Placeholder>[support email — to be confirmed]</Placeholder> ·
-              Phone: <Placeholder>[phone — to be confirmed]</Placeholder>
+              InvestIQ is an independent financial-education project. The
+              operating legal entity, registered address, and official contact
+              channels have not been published yet — they will be added here
+              before public launch and before payment-provider verification,
+              never filled with sample details.
             </p>
             <p className="text-xs text-muted-foreground">
-              The details above are placeholders pending confirmation and will
-              be completed before public launch and payment-provider
-              verification.
+              Pending confirmation: legal entity name, registered address,
+              support email, and phone number.
             </p>
           </div>
         </section>

@@ -15,8 +15,8 @@ export function toCandles(stock: Stock): CandlePoint[] {
     const high = Math.max(open, close) + spread * 0.5;
     const low = Math.min(open, close) - spread * 0.5;
 
-    // Fixed session dates ending 5 Dec 2026 (weekdays only, sample data)
-    const end = Date.UTC(2026, 11, 5);
+    // Fixed session dates ending 3 Dec 2026 (weekdays only, sample data)
+    const end = Date.UTC(2026, 11, 3);
     const dayMs = 86_400_000;
     let sessionsBack = closes.length - 1 - i;
     let d = end;

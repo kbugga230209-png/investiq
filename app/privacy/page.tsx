@@ -1,9 +1,5 @@
 import type { Metadata } from "next";
-import {
-  PublicPage,
-  LegalContent,
-  Placeholder,
-} from "@/components/layout/page-hero";
+import { PublicPage, LegalContent } from "@/components/layout/page-hero";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -27,15 +23,15 @@ export default function PrivacyPage() {
               <>
                 <p>
                   InvestIQ is a financial education and virtual stock market
-                  platform operated by{" "}
-                  <Placeholder>[legal entity — to be confirmed]</Placeholder>{" "}
-                  (&ldquo;InvestIQ&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;).
-                  This policy explains what we do with personal information
-                  when you use investiq.in (the &ldquo;Service&rdquo;).
+                  platform (&ldquo;InvestIQ&rdquo;, &ldquo;we&rdquo;,
+                  &ldquo;us&rdquo;). This policy explains what we do with
+                  personal information when you use the InvestIQ service (the
+                  &ldquo;Service&rdquo;). The operating legal entity will be
+                  identified on this page before public launch.
                 </p>
                 <p>
-                  Contact for privacy matters:{" "}
-                  <Placeholder>[privacy email — to be confirmed]</Placeholder>.
+                  A dedicated privacy contact address will be published here
+                  before launch.
                 </p>
               </>
             ),
@@ -167,10 +163,9 @@ export default function PrivacyPage() {
               <p>
                 Subject to applicable law, you may request access to,
                 correction of, or deletion of your personal data; withdraw
-                consent; and data portability. Send requests to{" "}
-                <Placeholder>[privacy email — to be confirmed]</Placeholder>.
-                We respond within the timeframe required by applicable law
-                (30 days for DPDP requests).
+                consent; and data portability. Send requests to the privacy
+                contact address published on this page before launch. We
+                respond within the timeframe required by applicable law.
               </p>
             ),
           },
@@ -212,9 +207,9 @@ export default function PrivacyPage() {
             heading: "Contact",
             body: (
               <p>
-                Privacy questions:{" "}
-                <Placeholder>[privacy email — to be confirmed]</Placeholder>.
-                Postal: <Placeholder>[registered address — to be confirmed]</Placeholder>.
+                Privacy questions: the privacy contact address will be
+                published here before launch. Postal: the registered address
+                of the operating entity will be published here before launch.
               </p>
             ),
           },

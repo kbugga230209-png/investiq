@@ -156,9 +156,10 @@ export default function SubscriptionPage() {
             <li className="flex gap-2.5">
               <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground/70" />
               <span>
-                <strong className="text-foreground/90">Renewal:</strong> paid
-                plans renew automatically each period (₹50 monthly or ₹499
-                yearly) unless cancelled before the renewal date.
+                <strong className="text-foreground/90">Renewal:</strong> once
+                billing activates (not yet live), paid plans will renew
+                automatically each period (₹50 monthly or ₹499 yearly) unless
+                cancelled before the renewal date.
               </span>
             </li>
             <li className="flex gap-2.5">

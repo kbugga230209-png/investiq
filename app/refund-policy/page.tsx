@@ -1,9 +1,5 @@
 import type { Metadata } from "next";
-import {
-  PublicPage,
-  LegalContent,
-  Placeholder,
-} from "@/components/layout/page-hero";
+import { PublicPage, LegalContent } from "@/components/layout/page-hero";
 
 export const metadata: Metadata = {
   title: "Refund & Cancellation Policy",
@@ -73,12 +69,15 @@ export default function RefundPolicyPage() {
             heading: "Auto-renewal disclosure",
             body: (
               <p>
-                Paid subscriptions renew automatically at the price and
-                frequency shown at checkout (₹50/month or ₹499/year) unless
-                cancelled before the renewal date. We will send a reminder
-                email before each annual renewal and before each monthly
-                renewal where required by law. You can turn off auto-renewal
-                at any time by cancelling.
+                <strong className="text-foreground/90">
+                  Billing is not active yet.
+                </strong>{" "}
+                Once subscription billing goes live, paid subscriptions will
+                renew automatically at the price and frequency shown at
+                checkout (₹50/month or ₹499/year) unless cancelled before the
+                renewal date. When billing activates, we will send reminder
+                emails before renewals where required by law, and you can
+                turn off auto-renewal at any time by cancelling.
               </p>
             ),
           },
@@ -125,11 +124,11 @@ export default function RefundPolicyPage() {
             heading: "How to request a refund",
             body: (
               <p>
-                Email{" "}
-                <Placeholder>[billing email — to be confirmed]</Placeholder>{" "}
-                from the address on your account with: your registered email,
-                payment reference/date, and a brief reason. We acknowledge
-                within 2 business days and decide within 7 business days.
+                When billing is active, email the billing address published
+                on this page, from the address on your account, with: your
+                registered email, payment reference/date, and a brief reason.
+                We acknowledge within 2 business days and decide within 7
+                business days.
               </p>
             ),
           },
@@ -180,10 +179,8 @@ export default function RefundPolicyPage() {
             heading: "Contact",
             body: (
               <p>
-                Billing questions:{" "}
-                <Placeholder>[billing email — to be confirmed]</Placeholder>.
-                General support:{" "}
-                <Placeholder>[support email — to be confirmed]</Placeholder>.
+                Billing and support contact addresses will be published on
+                this page before launch.
               </p>
             ),
           },

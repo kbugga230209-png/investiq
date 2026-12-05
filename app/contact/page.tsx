@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { PublicPage, Placeholder } from "@/components/layout/page-hero";
+import { PublicPage } from "@/components/layout/page-hero";
 import { Reveal, Stagger } from "@/components/motion/reveal";
 import { Mail, MessageSquare, HelpCircle, Bug, CreditCard, Scale } from "lucide-react";
 
@@ -15,32 +15,32 @@ const channels = [
     title: "General support",
     description:
       "Questions about lessons, the simulator, or your account.",
-    contact: "[support email — to be confirmed]",
-    responseTime: "Typically within 1 business day",
+    contact: "To be published before launch",
+    responseTime: "Channel opens at launch",
   },
   {
     icon: CreditCard,
     title: "Billing & subscriptions",
     description:
       "Payment, renewal, cancellation and refund questions.",
-    contact: "[billing email — to be confirmed]",
-    responseTime: "Typically within 1 business day",
+    contact: "To be published before launch",
+    responseTime: "Channel opens at launch",
   },
   {
     icon: Bug,
     title: "Bug reports",
     description:
       "Something broken or behaving oddly? Tell us what you were doing.",
-    contact: "[support email — to be confirmed]",
-    responseTime: "Triaged within 2 business days",
+    contact: "To be published before launch",
+    responseTime: "Channel opens at launch",
   },
   {
     icon: Scale,
     title: "Legal & privacy",
     description:
       "Data requests, policy questions and takedown notices.",
-    contact: "[legal email — to be confirmed]",
-    responseTime: "Within 7 days",
+    contact: "To be published before launch",
+    responseTime: "Channel opens at launch",
   },
 ];
 
@@ -89,7 +89,7 @@ export default function ContactPage() {
             <div className="mt-4 space-y-1.5 border-t border-border pt-4">
               <p className="text-sm">
                 <span className="text-muted-foreground">Email: </span>
-                <Placeholder>{c.contact}</Placeholder>
+                <span className="text-foreground/90">{c.contact}</span>
               </p>
               <p className="text-xs text-muted-foreground">
                 {c.responseTime}
@@ -99,16 +99,16 @@ export default function ContactPage() {
         ))}
       </Stagger>
 
-      {/* Placeholder notice */}
+      {/* Pre-launch notice */}
       <Reveal delay={0.1}>
         <div className="mt-8 rounded-xl border border-warning/30 bg-warning/6 p-5">
           <p className="text-sm leading-relaxed text-muted-foreground">
             <span className="font-medium text-foreground">
-              Launch checklist:
+              Before launch:
             </span>{" "}
-            the email addresses above are placeholders. Provide your final
-            support, billing and legal addresses and they will be replaced
-            before the site goes public and before Razorpay verification.
+            direct email addresses are not published yet. Final support,
+            billing and legal addresses will be added here before the site
+            goes public and before Razorpay verification.
           </p>
         </div>
       </Reveal>

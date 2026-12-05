@@ -1,9 +1,5 @@
 import type { Metadata } from "next";
-import {
-  PublicPage,
-  LegalContent,
-  Placeholder,
-} from "@/components/layout/page-hero";
+import { PublicPage, LegalContent } from "@/components/layout/page-hero";
 
 export const metadata: Metadata = {
   title: "Terms & Conditions",
@@ -215,11 +211,10 @@ export default function TermsPage() {
             heading: "Governing law & disputes",
             body: (
               <p>
-                These Terms are governed by the laws of India. Courts at{" "}
-                <Placeholder>
-                  [jurisdiction city — to be confirmed]
-                </Placeholder>{" "}
-                shall have exclusive jurisdiction, subject to applicable
+                These Terms are governed by the laws of India. Exclusive
+                jurisdiction lies with the courts at the registered office of
+                the operating entity — the jurisdiction city will be
+                confirmed and published before launch — subject to applicable
                 consumer dispute resolution mechanisms. We encourage you to
                 contact us first — most issues resolve quickly with a
                 conversation.
@@ -241,8 +236,8 @@ export default function TermsPage() {
             heading: "Contact",
             body: (
               <p>
-                Questions about these Terms:{" "}
-                <Placeholder>[legal email — to be confirmed]</Placeholder>.
+                Questions about these Terms: a legal contact address will be
+                published here before launch.
               </p>
             ),
           },

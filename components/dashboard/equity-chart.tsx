@@ -14,9 +14,9 @@ import { portfolioHistory } from "@/lib/sample-data";
 import { formatINR } from "@/lib/format";
 
 const labels = (() => {
-  // Last 30 calendar days ending 5 Dec 2026 (fixed labels — sample data)
+  // Last 30 calendar days ending 3 Dec 2026 (fixed labels — sample data)
   const out: string[] = [];
-  const end = new Date(Date.UTC(2026, 11, 5));
+  const end = new Date(Date.UTC(2026, 11, 3));
   for (let i = 29; i >= 0; i--) {
     const d = new Date(end);
     d.setUTCDate(end.getUTCDate() - i);

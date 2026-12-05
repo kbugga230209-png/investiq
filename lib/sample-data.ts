@@ -10,7 +10,7 @@
 export const SIMULATION_DISCLAIMER =
   "Simulated sample data — not live market data. For education only.";
 
-export const SAMPLE_SNAPSHOT_DATE = "5 Dec 2026, 3:30 PM IST";
+export const SAMPLE_SNAPSHOT_DATE = "3 Dec 2026, 3:30 PM IST";
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                       */
@@ -176,13 +176,13 @@ export const portfolioHoldings: PortfolioHolding[] = [
 ];
 
 export const transactions: Transaction[] = [
-  { id: "t-1", date: "5 Dec 2026", type: "buy", symbol: "SBIN", description: "Bought 20 shares", qty: 20, price: 879.2, amount: -17584 },
-  { id: "t-2", date: "4 Dec 2026", type: "reward", symbol: "—", description: "Completed quiz: Risk & Diversification", amount: 250 },
-  { id: "t-3", date: "2 Dec 2026", type: "sell", symbol: "TATAMOTORS", description: "Sold 10 shares", qty: 10, price: 801.4, amount: 8014 },
-  { id: "t-4", date: "28 Nov 2026", type: "buy", symbol: "RELIANCE", description: "Bought 8 shares", qty: 8, price: 1438.5, amount: -11508 },
-  { id: "t-5", date: "25 Nov 2026", type: "dividend", symbol: "ITC", description: "Simulated dividend credit", amount: 640 },
-  { id: "t-6", date: "21 Nov 2026", type: "buy", symbol: "HDFCBANK", description: "Bought 15 shares", qty: 15, price: 1662.3, amount: -24934.5 },
-  { id: "t-7", date: "18 Nov 2026", type: "reward", symbol: "—", description: "Challenge completed: First 5 trades", amount: 500 },
+  { id: "t-1", date: "3 Dec 2026", type: "buy", symbol: "SBIN", description: "Bought 20 shares", qty: 20, price: 879.2, amount: -17584 },
+  { id: "t-2", date: "2 Dec 2026", type: "reward", symbol: "—", description: "Completed quiz: Risk & Diversification", amount: 250 },
+  { id: "t-3", date: "30 Nov 2026", type: "sell", symbol: "TATAMOTORS", description: "Sold 10 shares", qty: 10, price: 801.4, amount: 8014 },
+  { id: "t-4", date: "26 Nov 2026", type: "buy", symbol: "RELIANCE", description: "Bought 8 shares", qty: 8, price: 1438.5, amount: -11508 },
+  { id: "t-5", date: "23 Nov 2026", type: "dividend", symbol: "ITC", description: "Simulated dividend credit", amount: 640 },
+  { id: "t-6", date: "19 Nov 2026", type: "buy", symbol: "HDFCBANK", description: "Bought 15 shares", qty: 15, price: 1662.3, amount: -24934.5 },
+  { id: "t-7", date: "16 Nov 2026", type: "reward", symbol: "—", description: "Challenge completed: First 5 trades", amount: 500 },
 ];
 
 /** 30-day portfolio value series ending at the current valuation. */
@@ -349,9 +349,9 @@ export const challenges: Challenge[] = [
 /* -------------------------------------------------------------------------- */
 
 export const journalEntries: JournalEntry[] = [
-  { id: "j1", date: "4 Dec 2026", symbol: "RELIANCE", title: "Adding on strength, not weakness", thesis: "Energy cash flows remain strong and the retail business keeps compounding. Adding a small tranche after the breakout above ₹1,450 — but keeping total position under 18% of portfolio.", emotion: "Confident" },
-  { id: "j2", date: "2 Dec 2026", symbol: "INFY", title: "Holding through the noise", thesis: "Deal-win rates are steady; margin pressure is priced in at this level. Nothing in the thesis has broken — resisting the urge to average down aggressively.", emotion: "Neutral", outcome: "Held" },
-  { id: "j3", date: "28 Nov 2026", symbol: "TATAMOTORS", title: "Cutting a position that broke my rule", thesis: "I broke my own 8% stop rule before. This time the position closed below the moving average on volume — exited half to respect the process, not the prediction.", emotion: "Fearful", outcome: "Trimmed" },
+  { id: "j1", date: "2 Dec 2026", symbol: "RELIANCE", title: "Adding on strength, not weakness", thesis: "Energy cash flows remain strong and the retail business keeps compounding. Adding a small tranche after the breakout above ₹1,450 — but keeping total position under 18% of portfolio.", emotion: "Confident" },
+  { id: "j2", date: "30 Nov 2026", symbol: "INFY", title: "Holding through the noise", thesis: "Deal-win rates are steady; margin pressure is priced in at this level. Nothing in the thesis has broken — resisting the urge to average down aggressively.", emotion: "Neutral", outcome: "Held" },
+  { id: "j3", date: "26 Nov 2026", symbol: "TATAMOTORS", title: "Cutting a position that broke my rule", thesis: "I broke my own 8% stop rule before. This time the position closed below the moving average on volume — exited half to respect the process, not the prediction.", emotion: "Fearful", outcome: "Trimmed" },
 ];
 
 /* -------------------------------------------------------------------------- */

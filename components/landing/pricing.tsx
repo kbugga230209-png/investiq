@@ -163,10 +163,11 @@ export function Pricing() {
                 no charges will occur.
               </li>
               <li>
-                • Paid plans will renew automatically for the chosen period
-                (monthly or annual) unless cancelled before the renewal date.
-                You can cancel anytime from Subscription settings — access
-                continues until the end of the paid period.
+                • Once billing is active, paid plans will renew automatically
+                for the chosen period (monthly or annual) unless cancelled
+                before the renewal date. You can cancel anytime from
+                Subscription settings — access continues until the end of
+                the paid period.
               </li>
               <li>
                 • Refunds follow our{" "}
