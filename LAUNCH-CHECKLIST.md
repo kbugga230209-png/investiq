@@ -63,3 +63,13 @@ Status legend: ⬜ not provided · ✅ provided (date)
 | 6.2 | Analytics (requires cookie/consent update in Privacy Policy first) | ⬜ |
 | 6.3 | Per-page `canonical` / `og:url` SEO tags | ⬜ |
 | 6.4 | Custom email domain for 2.x addresses (e.g. `support@investiq.in`) | ⬜ |
+
+## 7. Backend (Supabase) — required before real accounts
+
+| # | Item | Notes | Status |
+|---|---|---|---|
+| 7.1 | Create the InvestIQ Supabase project (name / region `ap-south-1` / plan / DB password) | Only a paused, unrelated `bharatbite` project exists in the connected account — see `M4-SUPABASE-PLAN.md` §7 | ⬜ |
+| 7.2 | Apply `supabase/migrations/0001_init.sql` (schema + RLS + RPCs) | File is review-ready; not yet executed anywhere | ⬜ |
+| 7.3 | Add `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` to Vercel; keep service-role key server-only | Never in client bundles or GitHub | ⬜ |
+| 7.4 | Decide: migrate existing browser demo portfolios on signup, or seed-only (recommended) | `M4-SUPABASE-PLAN.md` §7.2 | ⬜ |
+| 7.5 | Verify RLS deny-by-default (anon cannot read money tables) | Acceptance criteria in `M4-SUPABASE-PLAN.md` §8 | ⬜ |
