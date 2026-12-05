@@ -88,9 +88,13 @@ Implemented entirely in `portfolio-provider.tsx`:
 
 ## 9. Academy / quiz
 
-- Modules, lessons, quiz questions and progress live in `lib/sample-data.ts` (static demo) with
-  a localStorage-backed progress store (`academy-progress` module) — same client-only trust
-  level as §7. Quiz scoring runs client-side; results are not persisted server-side anywhere.
+- Modules, lessons, quiz questions and **progress values are static** in
+  `lib/sample-data.ts` (fixed `progressPct`/`status` per module — no progress store exists).
+- Quiz scoring runs client-side in component state; **nothing is persisted** (reload resets
+  the session). The page itself discloses that cross-device progress sync ships with the
+  full academy release.
+- Journal compose flow is likewise **in-memory only** (`useState` in `journal/page.tsx`) —
+  entries vanish on navigation away. Challenges are static sample rows (no start/claim flow).
 
 ## 10. Razorpay status
 
