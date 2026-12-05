@@ -18,11 +18,15 @@ import {
   X,
   Volume2,
   VolumeX,
+  TriangleAlert,
 } from "lucide-react";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import { useSound } from "@/components/providers/sound-provider";
 import { performanceStats, SIMULATION_DISCLAIMER } from "@/lib/sample-data";
-import { usePortfolio } from "@/components/providers/portfolio-provider";
+import {
+  usePortfolio,
+  useStorageStatus,
+} from "@/components/providers/portfolio-provider";
 import { formatNumber } from "@/lib/format";
 import { playSound } from "@/lib/sfx";
 import { cn } from "@/lib/utils";
@@ -64,6 +68,7 @@ const navSections = [
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const { cash } = usePortfolio();
+  const storage = useStorageStatus();
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { enabled: soundOn, toggle: toggleSound } = useSound();
@@ -253,6 +258,29 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Main content */}
       <div className="flex min-h-screen w-full flex-col pt-14 lg:pt-0 lg:pl-64">
         <main id="main" className="flex-1">
+          {storage === "degraded" && (
+            <div
+              role="alert"
+              className="mx-4 mt-4 flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3.5 sm:mx-6"
+            >
+              <TriangleAlert
+                className="mt-0.5 size-4.5 shrink-0 text-warning"
+                strokeWidth={1.8}
+                aria-hidden
+              />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-foreground">
+                  Storage unavailable — saving is paused
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  The local database can&apos;t be reached, so trades and edits are
+                  disabled. Nothing has been modified or lost. Reload the page once
+                  browser storage recovers, or export a backup from Settings →
+                  Your data.
+                </p>
+              </div>
+            </div>
+          )}
           {children}
         </main>
       </div>

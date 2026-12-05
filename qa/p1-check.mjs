@@ -1,7 +1,7 @@
 /* P1 local-persistence check: migration, trade persistence across reload,
  * localStorage mirror, backup export/import/verify. Run: node qa/p1-check.mjs */
 import { chromium } from "playwright";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 

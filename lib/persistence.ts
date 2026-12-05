@@ -40,7 +40,13 @@ import {
   type PortfolioHolding,
   type Transaction,
 } from "@/lib/sample-data";
-import { reconcileState, type PortfolioState } from "@/lib/trading";
+import {
+  applyBuy,
+  applySell,
+  reconcileState,
+  type Order,
+  type PortfolioState,
+} from "@/lib/trading";
 
 /** Legacy localStorage key — retained forever as a rollback backup. */
 export const LEGACY_STORAGE_KEY = "investiq.portfolio.v1";
@@ -265,11 +271,53 @@ export async function migrateFromLocalStorage(
   return { status: "migrated", changed: true, legacyKeyPreserved: legacyKeyPreserved() };
 }
 
+function degradedDisplaySnapshot(): PortfolioSnapshot {
+  // Display-only fallback while IndexedDB is inaccessible. The mirror may be
+  // stale — it is NEVER written back to the DB, and mutations are blocked.
+  try {
+    if (typeof window !== "undefined") {
+      const m = parseLegacyBlob(window.localStorage.getItem(LEGACY_STORAGE_KEY));
+      if (m) return m;
+    }
+  } catch {
+    /* fall through to seed display */
+  }
+  return seedSnapshot();
+}
+
+export interface LoadResult {
+  snapshot: PortfolioSnapshot;
+  storage: "ok" | "degraded";
+}
+
+/**
+ * Load with storage status. Never throws: when IndexedDB is inaccessible it
+ * returns the best-known display snapshot (legacy mirror if readable, else
+ * seed) marked "degraded" — callers must block mutations in that state.
+ * A successful load recovers storage to "ok".
+ */
+export async function loadPortfolioWithStatus(): Promise<LoadResult> {
+  try {
+    const snap = await loadFromDb();
+    storageState = "ok";
+    return { snapshot: snap, storage: "ok" };
+  } catch {
+    storageState = "degraded";
+    return { snapshot: degradedDisplaySnapshot(), storage: "degraded" };
+  }
+}
+
 /**
  * Load the portfolio state, guaranteeing a populated DB:
  * existing rows → legacy migration → fresh seed (sample replay state).
+ * Throws if IndexedDB is inaccessible (use loadPortfolioWithStatus for the
+ * non-throwing, degradation-aware variant).
  */
 export async function loadPortfolioState(): Promise<PortfolioSnapshot> {
+  return loadFromDb();
+}
+
+async function loadFromDb(): Promise<PortfolioSnapshot> {
   const db = getDb();
   await ensureMeta();
 
@@ -318,58 +366,287 @@ function buildSnapshot(
 /* Atomic portfolio mutations                                                  */
 /* -------------------------------------------------------------------------- */
 
-export interface MutationInput {
-  next: { cash: number; holdings: PortfolioHolding[] };
-  txn: Transaction;
-  order?: { id: string; symbol: string; side: "buy" | "sell"; qty: number; price: number };
-  reward?: { source: "quiz" | "challenge" | "other"; refId?: string };
+/* -------------------------------------------------------------------------- */
+/* Storage state — degraded mode (IndexedDB unavailable/unreliable)            */
+/* -------------------------------------------------------------------------- */
+
+export const STORAGE_DEGRADED_MESSAGE =
+  "Local storage is unavailable — trading is disabled until it recovers. Reload the page; your existing data has not been modified.";
+
+let storageState: "ok" | "degraded" = "ok";
+
+export function getStorageState(): "ok" | "degraded" {
+  return storageState;
 }
 
-/**
- * Commits ONE trade/credit atomically: wallet + holdings + ledger append +
- * order + (optional) reward row — all in a single IndexedDB transaction.
- * Idempotent on txn.id (a replay of the same id is a no-op).
- * Throws (after full rollback) if IndexedDB rejects the write.
- */
-export async function commitMutation(input: MutationInput): Promise<void> {
-  const db = getDb();
-  const now = new Date().toISOString();
-  await db.transaction(
-    "rw",
-    [db.wallet, db.holdings, db.transactions, db.orders, db.rewards],
-    async () => {
-      await db.wallet.put({
-        id: "main",
-        cash: input.next.cash,
-        coins: (await db.wallet.get("main"))?.coins ?? 3250,
-        updatedAt: now,
-      });
-      await db.holdings.clear();
-      await db.holdings.bulkPut(input.next.holdings.map(holdingToRow));
+/** Test helper: force the storage status (beforeEach hygiene). */
+export function _setStorageStateForTests(next: "ok" | "degraded"): void {
+  storageState = next;
+}
 
-      const existingTxn = await db.transactions.get(input.txn.id);
-      if (!existingTxn) {
-        await db.transactions.add(txnToRow(input.txn));
-      }
-      if (input.order) {
-        const existingOrder = await db.orders.get(input.order.id);
-        if (!existingOrder) {
-          const row: OrderRow = { ...input.order, status: "filled", createdAt: now };
-          await db.orders.add(row);
-        }
-      }
-      if (input.reward) {
-        const row: RewardRow = {
-          source: input.reward.source,
-          refId: input.reward.refId,
-          description: input.txn.description,
-          amount: input.txn.amount,
-          createdAt: now,
-        };
-        await db.rewards.add(row);
-      }
-    },
+/* --------------------------- cross-tab coordination ------------------------ */
+
+const LOCK_NAME = "investiq.portfolio.write";
+const UPDATE_CHANNEL_NAME = "investiq.portfolio";
+
+/** In-process queue used when Web Locks are unavailable (tests, old engines). */
+let fallbackQueue: Promise<unknown> = Promise.resolve();
+let senderChannel: BroadcastChannel | null = null;
+
+/**
+ * Exclusive cross-tab lock. Real browsers use the Web Locks API so two tabs
+ * can never run a portfolio commit concurrently; the in-process chain covers
+ * single-realm environments, and even without either, the commit below is a
+ * single atomic IndexedDB transaction whose read-modify-write is serialized
+ * by the browser with every other rw transaction on the same stores.
+ */
+function withPortfolioLock<T>(fn: () => Promise<T>): Promise<T> {
+  const nav: Navigator | undefined = typeof navigator !== "undefined" ? navigator : undefined;
+  if (nav && nav.locks && typeof nav.locks.request === "function") {
+    return nav.locks.request(LOCK_NAME, { mode: "exclusive" }, fn) as Promise<T>;
+  }
+  const run = fallbackQueue.then(fn, fn);
+  fallbackQueue = run.then(
+    () => undefined,
+    () => undefined,
   );
+  return run;
+}
+
+/** Tell other tabs to re-read the authoritative state (no payload — DB wins). */
+function broadcastUpdate(): void {
+  try {
+    if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
+    if (!senderChannel) senderChannel = new BroadcastChannel(UPDATE_CHANNEL_NAME);
+    senderChannel.postMessage({ t: Date.now() });
+  } catch {
+    /* best effort — tabs also converge on next load */
+  }
+}
+
+/** Best-effort DB → legacy mirror write. Never throws, never authoritative. */
+function mirrorBestEffort(snap: PortfolioSnapshot): void {
+  try {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem(
+      LEGACY_STORAGE_KEY,
+      JSON.stringify({ cash: snap.cash, holdings: snap.holdings, transactions: snap.transactions }),
+    );
+  } catch {
+    /* quota / private mode — IndexedDB remains authoritative */
+  }
+}
+
+/* ------------------------------- commitTrade ------------------------------- */
+
+export type TradeIntent =
+  | {
+      kind: "trade";
+      side: "buy" | "sell";
+      order: Order;
+      txnId: string;
+      orderId: string;
+      date: string;
+    }
+  | {
+      kind: "reward";
+      amount: number;
+      description: string;
+      txnId: string;
+      date: string;
+      source?: "quiz" | "challenge" | "other";
+      refId?: string;
+    };
+
+export interface CommitResult {
+  ok: boolean;
+  message: string;
+  /** Fresh full state as committed (present on success and duplicate replay). */
+  snapshot?: PortfolioSnapshot;
+  txn?: Transaction;
+  duplicate?: boolean;
+}
+
+function orderTxnRows(rows: TxnRow[]): Transaction[] {
+  return [...rows]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+    .map(txnToApp);
+}
+
+type CommitOutcome = {
+  status: "applied" | "duplicate" | "rejected";
+  message: string;
+  cash: number;
+  holdings: PortfolioHolding[];
+  txnRows: TxnRow[];
+  txn?: Transaction;
+};
+
+/**
+ * Commits ONE intent atomically and cross-tab-safely:
+ *  1. rejected outright while storage is degraded;
+ *  2. takes the exclusive portfolio lock (Web Locks / in-process chain);
+ *  3. re-reads wallet + holdings INSIDE a single IndexedDB rw transaction —
+ *     stale tab state can never overspend: validation runs against fresh data;
+ *  4. writes wallet + holdings + ledger append + order/reward atomically;
+ *  5. mirrors to localStorage (best effort) and broadcasts other tabs.
+ * Idempotent on txnId: a replayed intent is a no-op returning fresh state.
+ * Any thrown storage error flips storageState to "degraded" (blocks further
+ * mutations until a successful load recovers it).
+ */
+export async function commitTrade(intent: TradeIntent): Promise<CommitResult> {
+  if (storageState === "degraded") {
+    return { ok: false, message: STORAGE_DEGRADED_MESSAGE };
+  }
+  try {
+    const outcome = await withPortfolioLock(() =>
+      getDb().transaction(
+        "rw",
+        [getDb().wallet, getDb().holdings, getDb().transactions, getDb().orders, getDb().rewards],
+        async (): Promise<CommitOutcome> => {
+          const db = getDb();
+          const walletRow = await db.wallet.get("main");
+          if (!walletRow) throw new Error("wallet missing — portfolio not loaded");
+          const holdingRows = await db.holdings.toArray();
+          const fresh: PortfolioState = {
+            cash: walletRow.cash,
+            holdings: holdingRows.map(holdingToApp),
+          };
+          const nowIso = new Date().toISOString();
+
+          const existing = await db.transactions.get(intent.txnId);
+          if (existing) {
+            return {
+              status: "duplicate",
+              message: "Duplicate ignored — this order is already recorded.",
+              cash: fresh.cash,
+              holdings: fresh.holdings,
+              txnRows: await db.transactions.toArray(),
+              txn: txnToApp(existing),
+            };
+          }
+
+          let nextCash: number;
+          let nextHoldings: PortfolioHolding[];
+          let txn: Transaction;
+          let message: string;
+
+          if (intent.kind === "reward") {
+            if (intent.amount <= 0) {
+              return {
+                status: "rejected",
+                message: "Invalid reward",
+                cash: fresh.cash,
+                holdings: fresh.holdings,
+                txnRows: await db.transactions.toArray(),
+              };
+            }
+            nextCash = fresh.cash + intent.amount;
+            nextHoldings = fresh.holdings;
+            txn = {
+              id: intent.txnId,
+              date: intent.date,
+              type: "reward",
+              symbol: "—",
+              description: intent.description,
+              amount: intent.amount,
+            };
+            message = `+₹${intent.amount} credited!`;
+          } else {
+            const res =
+              intent.side === "buy" ? applyBuy(fresh, intent.order) : applySell(fresh, intent.order);
+            if (!res.ok || !res.next) {
+              return {
+                status: "rejected",
+                message: res.message,
+                cash: fresh.cash,
+                holdings: fresh.holdings,
+                txnRows: await db.transactions.toArray(),
+              };
+            }
+            nextCash = res.next.cash;
+            nextHoldings = res.next.holdings;
+            message = res.message;
+            const { order, side, txnId, date } = intent;
+            txn = {
+              id: txnId,
+              date,
+              type: side,
+              symbol: order.symbol,
+              description:
+                side === "buy"
+                  ? `Bought ${order.qty} share(s) at ₹${order.price.toFixed(2)}`
+                  : `Sold ${order.qty} share(s) at ₹${order.price.toFixed(2)}`,
+              qty: order.qty,
+              price: order.price,
+              amount: order.qty * order.price,
+            };
+          }
+
+          await db.wallet.put({
+            id: "main",
+            cash: nextCash,
+            coins: walletRow.coins,
+            updatedAt: nowIso,
+          });
+          await db.holdings.clear();
+          await db.holdings.bulkPut(nextHoldings.map(holdingToRow));
+          await db.transactions.add(txnToRow(txn));
+          if (intent.kind === "trade") {
+            await db.orders.add({
+              id: intent.orderId,
+              symbol: intent.order.symbol,
+              side: intent.side,
+              qty: intent.order.qty,
+              price: intent.order.price,
+              status: "filled",
+              createdAt: nowIso,
+            });
+          } else {
+            const row: RewardRow = {
+              source: intent.source ?? "other",
+              refId: intent.refId,
+              description: intent.description,
+              amount: intent.amount,
+              createdAt: nowIso,
+            };
+            await db.rewards.add(row);
+          }
+
+          return {
+            status: "applied",
+            message,
+            cash: nextCash,
+            holdings: nextHoldings,
+            txnRows: await db.transactions.toArray(),
+            txn,
+          };
+        },
+      ),
+    );
+
+    const snapshot: PortfolioSnapshot = {
+      cash: outcome.cash,
+      holdings: outcome.holdings,
+      transactions: orderTxnRows(outcome.txnRows),
+    };
+    if (outcome.status === "applied") {
+      mirrorBestEffort(snapshot);
+      broadcastUpdate();
+    }
+    return {
+      ok: outcome.status !== "rejected",
+      message: outcome.message,
+      snapshot,
+      txn: outcome.txn,
+      duplicate: outcome.status === "duplicate",
+    };
+  } catch {
+    // The authoritative database rejected the operation — degrade: block
+    // further financial mutations until a successful load recovers storage.
+    storageState = "degraded";
+    return { ok: false, message: STORAGE_DEGRADED_MESSAGE };
+  }
 }
 
 /** Reset the virtual portfolio to the sample state (sanctioned replace). */
@@ -377,6 +654,8 @@ export async function resetPortfolioToSeed(): Promise<PortfolioSnapshot> {
   const seed = seedSnapshot();
   await replacePortfolioState(seed);
   await seedChallenges();
+  mirrorBestEffort(seed);
+  broadcastUpdate();
   return seed;
 }
 

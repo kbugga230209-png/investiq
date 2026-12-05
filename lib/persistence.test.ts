@@ -44,6 +44,36 @@ function installLegacyStorage(blob: string | null): Map<string, string> {
   return store;
 }
 
+/** window.localStorage whose setItem always throws (quota / private mode). */
+function installBrokenStorage(): void {
+  (globalThis as unknown as { window: unknown }).window = {
+    localStorage: {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("simulated quota exceeded");
+      },
+      removeItem: () => {},
+      clear: () => {},
+      key: () => null,
+      length: 0,
+    },
+  };
+}
+
+/** Makes `typeof indexedDB === "undefined"`; returns a restore function. */
+function disableIndexedDB(): () => void {
+  const desc = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  Object.defineProperty(globalThis, "indexedDB", {
+    value: undefined,
+    configurable: true,
+    writable: true,
+  });
+  return () => {
+    if (desc) Object.defineProperty(globalThis, "indexedDB", desc);
+    else delete (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
+  };
+}
+
 function legacyBlob(): string {
   return JSON.stringify({
     cash: 9876.5,
@@ -66,6 +96,7 @@ function legacyBlob(): string {
 
 beforeEach(async () => {
   await _resetDbForTests();
+  P._setStorageStateForTests("ok");
 });
 
 afterEach(() => {
@@ -177,83 +208,96 @@ describe("append-only ledger", () => {
 /* ------------------- atomic commits & interrupted operations --------------- */
 
 describe("atomic portfolio mutations", () => {
-  it("a failed commit rolls back everything (interrupted operation)", async () => {
+  it("a failed commit rolls back everything and degrades storage (interrupted operation)", async () => {
     await P.loadPortfolioState();
     const db = getDb();
     const cashBefore = (await db.wallet.get("main"))!.cash;
     const txnCountBefore = (await db.transactions.toArray()).length;
 
     // Simulate a crash mid-transaction: wallet write throws.
-    const originalPut = db.wallet.put;
     (db.wallet as unknown as { put: () => never }).put = () => {
       throw new Error("simulated crash");
     };
-    const buy = applyBuy(
-      { cash: cashBefore, holdings: portfolioHoldings },
-      { symbol: "RELIANCE", name: "Reliance Industries", qty: 1, price: 1482.35, dayChangePct: 1.24 },
-    );
-    expect(buy.ok && buy.next).toBeTruthy();
-    await expect(
-      P.commitMutation({
-        next: buy.next!,
-        txn: {
-          id: "tx-crash-test",
-          date: "4 Dec 2026",
-          type: "buy",
-          symbol: "RELIANCE",
-          description: "Bought 1 share(s)",
-          qty: 1,
-          price: 1482.35,
-          amount: 1482.35,
-        },
-        order: { id: "ord-crash-test", symbol: "RELIANCE", side: "buy", qty: 1, price: 1482.35 },
-      }),
-    ).rejects.toThrow("simulated crash");
-    delete (db.wallet as unknown as { put?: unknown }).put;
-    void originalPut;
+    const res = await P.commitTrade({
+      kind: "trade",
+      side: "buy",
+      order: {
+        symbol: "RELIANCE",
+        name: "Reliance Industries",
+        qty: 1,
+        price: 1482.35,
+        dayChangePct: 1.24,
+      },
+      txnId: "tx-crash-test",
+      orderId: "ord-crash-test",
+      date: "4 Dec 2026",
+    });
+
+    // Commit failure = storage failure: blocked result, degraded status.
+    expect(res.ok).toBe(false);
+    expect(res.message).toBe(P.STORAGE_DEGRADED_MESSAGE);
+    expect(P.getStorageState()).toBe("degraded");
 
     // Nothing applied: wallet, ledger, orders all unchanged.
     expect((await db.wallet.get("main"))!.cash).toBe(cashBefore);
     expect((await db.transactions.toArray()).length).toBe(txnCountBefore);
     expect(await db.transactions.get("tx-crash-test")).toBeUndefined();
     expect(await db.orders.get("ord-crash-test")).toBeUndefined();
+
+    // Further mutations are blocked while degraded (even though the patch
+    // below would still throw — the guard fires first).
+    const blocked = await P.commitTrade({
+      kind: "reward",
+      amount: 100,
+      description: "should be blocked",
+      txnId: "tx-blocked",
+      date: "4 Dec 2026",
+    });
+    expect(blocked.ok).toBe(false);
+    expect(blocked.message).toBe(P.STORAGE_DEGRADED_MESSAGE);
+    expect(await db.transactions.get("tx-blocked")).toBeUndefined();
+
+    // Recovery: storage heals → successful load flips status back to ok.
+    delete (db.wallet as unknown as { put?: unknown }).put;
+    const recovered = await P.loadPortfolioWithStatus();
+    expect(recovered.storage).toBe("ok");
+    expect(P.getStorageState()).toBe("ok");
+    const after = await P.commitTrade({
+      kind: "reward",
+      amount: 50,
+      description: "post-recovery credit",
+      txnId: "tx-recovered",
+      date: "4 Dec 2026",
+    });
+    expect(after.ok).toBe(true);
+    expect((await db.wallet.get("main"))!.cash).toBe(cashBefore + 50);
   });
 
-  it("commits a trade atomically and applies it exactly once", async () => {
+  it("commits a trade atomically and applies a duplicate intent exactly once", async () => {
     await P.loadPortfolioState();
     const snap = await P.loadPortfolioState();
-    const buy = applyBuy(
-      { cash: snap.cash, holdings: snap.holdings },
-      { symbol: "INFY", name: "Infosys", qty: 1, price: 1895.2, dayChangePct: -1.12 },
-    );
-    expect(buy.ok && buy.next).toBeTruthy();
-    const txn = {
-      id: "tx-once",
+    const intent = {
+      kind: "trade" as const,
+      side: "buy" as const,
+      order: { symbol: "INFY", name: "Infosys", qty: 1, price: 1895.2, dayChangePct: -1.12 },
+      txnId: "tx-once",
+      orderId: "ord-once",
       date: "4 Dec 2026",
-      type: "buy" as const,
-      symbol: "INFY",
-      description: "Bought 1 share(s) at ₹1895.20",
-      qty: 1,
-      price: 1895.2,
-      amount: 1895.2,
     };
-    const input = {
-      next: buy.next!,
-      txn,
-      order: { id: "ord-once", symbol: "INFY", side: "buy" as const, qty: 1, price: 1895.2 },
-    };
-    await P.commitMutation(input);
-    // Replaying the same commit (duplicate delivery) must be a no-op.
-    await P.commitMutation(input);
+    const first = await P.commitTrade(intent);
+    expect(first.ok).toBe(true);
+    // Replaying the same intent (duplicate delivery) must be a no-op.
+    const second = await P.commitTrade(intent);
+    expect(second.ok).toBe(true);
+    expect(second.duplicate).toBe(true);
 
     const db = getDb();
     expect((await db.transactions.toArray()).filter((t) => t.id === "tx-once")).toHaveLength(1);
     expect((await db.orders.toArray()).filter((o) => o.id === "ord-once")).toHaveLength(1);
-    expect((await db.wallet.get("main"))!.cash).toBe(buy.next!.cash);
+    expect((await db.wallet.get("main"))!.cash).toBeCloseTo(snap.cash - 1895.2, 5);
 
     // And the in-DB state reconciles with the ledger.
-    const issues = P.reconcileDb();
-    expect((await issues).ok).toBe(true);
+    expect((await P.reconcileDb()).ok).toBe(true);
   });
 
   it("recovers after an app restart (close → reopen → data intact)", async () => {
@@ -263,18 +307,14 @@ describe("atomic portfolio mutations", () => {
       { cash: before.cash, holdings: before.holdings },
       { symbol: "ITC", name: "ITC", qty: 2, price: 476.85, dayChangePct: 0.27 },
     );
-    await P.commitMutation({
-      next: buy.next!,
-      txn: {
-        id: "tx-restart",
-        date: "4 Dec 2026",
-        type: "buy",
-        symbol: "ITC",
-        description: "Bought 2 share(s)",
-        qty: 2,
-        price: 476.85,
-        amount: 953.7,
-      },
+    expect(buy.ok && buy.next).toBeTruthy();
+    await P.commitTrade({
+      kind: "trade",
+      side: "buy",
+      order: { symbol: "ITC", name: "ITC", qty: 2, price: 476.85, dayChangePct: 0.27 },
+      txnId: "tx-restart",
+      orderId: "ord-restart",
+      date: "4 Dec 2026",
     });
 
     _closeDbForTests(); // simulated process exit
@@ -510,13 +550,276 @@ describe("repository round-trips", () => {
 
   it("reset restores the sample portfolio and reconciles", async () => {
     await P.loadPortfolioState();
-    await P.commitMutation({
-      next: { cash: 40000, holdings: [] },
-      txn: { id: "tx-wipe", date: "4 Dec 2026", type: "sell", symbol: "ALL", description: "x", amount: 1000 },
+    await P.commitTrade({
+      kind: "reward",
+      amount: 5000,
+      description: "diverges from seed",
+      txnId: "tx-wipe",
+      date: "4 Dec 2026",
     });
+    expect((await P.loadPortfolioState()).cash).toBe(sampleSeed.cash + 5000);
     const snap = await P.resetPortfolioToSeed();
     expect(snap.cash).toBe(sampleSeed.cash);
     expect((await P.reconcileDb()).ok).toBe(true);
     expect((await getDb().transactions.toArray()).some((t) => t.id === "tx-wipe")).toBe(false);
+  });
+});
+
+/* ---------------------- multi-tab / concurrent commits --------------------- */
+
+describe("concurrent mutations (multi-tab safety)", () => {
+  const pricey = {
+    symbol: "RELIANCE",
+    name: "Reliance Industries",
+    qty: 28, // ₹41,506.80 — fits once in ₹43,589, never twice
+    price: 1482.35,
+    dayChangePct: 1.24,
+  };
+
+  it("two simultaneous buys cannot overspend the wallet", async () => {
+    const seed = await P.loadPortfolioState();
+    const [r1, r2] = await Promise.all([
+      P.commitTrade({ kind: "trade", side: "buy", order: pricey, txnId: "tx-race-1", orderId: "ord-race-1", date: "4 Dec 2026" }),
+      P.commitTrade({ kind: "trade", side: "buy", order: pricey, txnId: "tx-race-2", orderId: "ord-race-2", date: "4 Dec 2026" }),
+    ]);
+
+    const wins = [r1, r2].filter((r) => r.ok);
+    const losses = [r1, r2].filter((r) => !r.ok);
+    expect(wins).toHaveLength(1);
+    expect(losses).toHaveLength(1);
+    expect(losses[0].message).toMatch(/insufficient/i);
+
+    const snap = await P.loadPortfolioState();
+    expect(snap.cash).toBeGreaterThanOrEqual(0); // never overspent
+    expect(snap.cash).toBeCloseTo(seed.cash - 28 * 1482.35, 1);
+    expect((await P.reconcileDb()).ok).toBe(true);
+
+    const db = getDb();
+    expect((await db.transactions.toArray()).filter((t) => t.id.startsWith("tx-race"))).toHaveLength(1);
+    expect((await db.orders.toArray()).filter((o) => o.id.startsWith("ord-race"))).toHaveLength(1);
+  });
+
+  it("concurrent buy + sell keep wallet, holdings and ledger consistent", async () => {
+    await P.loadPortfolioState();
+    const [buyR, sellR] = await Promise.all([
+      P.commitTrade({
+        kind: "trade",
+        side: "buy",
+        order: { symbol: "INFY", name: "Infosys", qty: 1, price: 1895.2, dayChangePct: -1.12 },
+        txnId: "tx-cc-buy",
+        orderId: "ord-cc-buy",
+        date: "4 Dec 2026",
+      }),
+      P.commitTrade({
+        kind: "trade",
+        side: "sell",
+        order: { symbol: "RELIANCE", name: "Reliance Industries", qty: 5, price: 1482.35 },
+        txnId: "tx-cc-sell",
+        orderId: "ord-cc-sell",
+        date: "4 Dec 2026",
+      }),
+    ]);
+    expect(buyR.ok).toBe(true);
+    expect(sellR.ok).toBe(true);
+
+    const snap = await P.loadPortfolioState();
+    expect(snap.cash).toBeCloseTo(43589 - 1895.2 + 5 * 1482.35, 1);
+    const reliance = snap.holdings.find((h) => h.symbol === "RELIANCE");
+    expect(reliance?.qty).toBe(10); // 15 seed − 5 sold
+    expect(snap.holdings.some((h) => h.symbol === "INFY")).toBe(true);
+    expect((await P.reconcileDb()).ok).toBe(true);
+    const db = getDb();
+    expect((await db.transactions.toArray()).filter((t) => t.id.startsWith("tx-cc-"))).toHaveLength(2);
+    expect((await db.orders.toArray()).filter((o) => o.id.startsWith("ord-cc-"))).toHaveLength(2);
+  });
+
+  it("duplicate submissions (concurrent and sequential) apply exactly once", async () => {
+    const seed = await P.loadPortfolioState();
+    const intent = {
+      kind: "trade" as const,
+      side: "buy" as const,
+      order: { symbol: "ITC", name: "ITC", qty: 3, price: 476.85, dayChangePct: 0.27 },
+      txnId: "tx-dup",
+      orderId: "ord-dup",
+      date: "4 Dec 2026",
+    };
+    const [a, b] = await Promise.all([P.commitTrade(intent), P.commitTrade(intent)]);
+    expect(a.ok && b.ok).toBe(true);
+    expect([a, b].filter((r) => r.duplicate)).toHaveLength(1);
+
+    const replay = await P.commitTrade(intent);
+    expect(replay.ok).toBe(true);
+    expect(replay.duplicate).toBe(true);
+
+    const db = getDb();
+    expect((await db.transactions.toArray()).filter((t) => t.id === "tx-dup")).toHaveLength(1);
+    expect((await db.orders.toArray()).filter((o) => o.id === "ord-dup")).toHaveLength(1);
+    const snap = await P.loadPortfolioState();
+    expect(snap.cash).toBeCloseTo(seed.cash - 3 * 476.85, 5); // applied once
+    expect((await P.reconcileDb()).ok).toBe(true);
+  });
+
+  it("an intent built from stale tab state is re-validated against fresh rows", async () => {
+    await P.loadPortfolioState();
+    // Tab A drains the wallet…
+    await P.commitTrade({
+      kind: "trade",
+      side: "buy",
+      order: pricey,
+      txnId: "tx-stale-a",
+      orderId: "ord-stale-a",
+      date: "4 Dec 2026",
+    });
+    // …tab B still believes the old balance and submits a large buy:
+    const stale = await P.commitTrade({
+      kind: "trade",
+      side: "buy",
+      order: { symbol: "INFY", name: "Infosys", qty: 10, price: 1895.2 },
+      txnId: "tx-stale-b",
+      orderId: "ord-stale-b",
+      date: "4 Dec 2026",
+    });
+    expect(stale.ok).toBe(false);
+    expect(stale.message).toMatch(/insufficient/i);
+    expect(await getDb().transactions.get("tx-stale-b")).toBeUndefined();
+    expect((await P.reconcileDb()).ok).toBe(true);
+  });
+});
+
+/* ------------------- storage degradation & mirror safety ------------------- */
+
+describe("IndexedDB failure, mirror safety and recovery", () => {
+  it("a failed mirror write never fails the commit (DB stays authoritative)", async () => {
+    await P.loadPortfolioState();
+    installBrokenStorage(); // localStorage.setItem always throws
+    const res = await P.commitTrade({
+      kind: "reward",
+      amount: 250,
+      description: "mirror-proof reward",
+      txnId: "tx-nomirror",
+      date: "4 Dec 2026",
+    });
+    expect(res.ok).toBe(true);
+    expect(P.getStorageState()).toBe("ok");
+    const snap = await P.loadPortfolioState();
+    expect(snap.cash).toBe(sampleSeed.cash + 250);
+    expect((await P.reconcileDb()).ok).toBe(true);
+  });
+
+  it("IndexedDB unavailable → degraded display from mirror, mutations blocked, nothing written", async () => {
+    const blob = legacyBlob();
+    const store = installLegacyStorage(blob);
+    const restore = disableIndexedDB();
+    try {
+      const res = await P.loadPortfolioWithStatus();
+      expect(res.storage).toBe("degraded");
+      expect(P.getStorageState()).toBe("degraded");
+      expect(res.snapshot.cash).toBe(9876.5); // display-only mirror read
+
+      const blocked = await P.commitTrade({
+        kind: "reward",
+        amount: 10,
+        description: "must be blocked",
+        txnId: "tx-degraded",
+        date: "4 Dec 2026",
+      });
+      expect(blocked.ok).toBe(false);
+      expect(blocked.message).toBe(P.STORAGE_DEGRADED_MESSAGE);
+      // The mirror is untouched — never written, never upgraded.
+      expect(store.get(P.LEGACY_STORAGE_KEY)).toBe(blob);
+    } finally {
+      restore();
+    }
+
+    // Recovery: IndexedDB is back. The DB was EMPTY (never migrated), so the
+    // untouched mirror is copied in by the normal migration path — and the
+    // mirror itself is preserved (copy, never move). Overwriting NEWER DB data
+    // with a stale mirror is covered by the next test.
+    const recovered = await P.loadPortfolioWithStatus();
+    expect(recovered.storage).toBe("ok");
+    expect(recovered.snapshot.cash).toBe(9876.5); // migrated, not seeded
+    expect(store.get(P.LEGACY_STORAGE_KEY)).toBe(blob);
+  });
+
+  it("a DB read failure degrades without importing a stale mirror over newer DB data", async () => {
+    const staleBlob = JSON.stringify({
+      cash: 111,
+      holdings: [],
+      transactions: [
+        { id: "tx-old", date: "1 Nov 2026", type: "deposit", description: "old", amount: 111 },
+      ],
+    });
+    // First load with NO mirror → DB seeded (authoritative, cash 43,589).
+    await P.loadPortfolioState();
+    // A stale mirror appears afterwards (e.g. leftover from an old export).
+    const store = installLegacyStorage(staleBlob);
+
+    const db = getDb();
+    (db.wallet as unknown as { get: () => Promise<never> }).get = () =>
+      Promise.reject(new Error("simulated read failure"));
+    try {
+      const deg = await P.loadPortfolioWithStatus();
+      expect(deg.storage).toBe("degraded");
+      // Stale mirror may be shown (read-only) — banner + blocked mutations.
+      expect(deg.snapshot.cash).toBe(111);
+      const blocked = await P.commitTrade({
+        kind: "reward",
+        amount: 1,
+        description: "x",
+        txnId: "tx-deg2",
+        date: "4 Dec 2026",
+      });
+      expect(blocked.ok).toBe(false);
+    } finally {
+      delete (db.wallet as unknown as { get?: unknown }).get;
+    }
+
+    // Recovery returns the NEWER authoritative DB data — mirror never imported.
+    const rec = await P.loadPortfolioWithStatus();
+    expect(rec.storage).toBe("ok");
+    expect(rec.snapshot.cash).toBe(sampleSeed.cash);
+    expect(store.get(P.LEGACY_STORAGE_KEY)).toBe(staleBlob); // still untouched
+    expect(P.getStorageState()).toBe("ok");
+
+    // And commits work again after recovery.
+    const ok = await P.commitTrade({
+      kind: "reward",
+      amount: 100,
+      description: "post-recovery",
+      txnId: "tx-post-rec",
+      date: "4 Dec 2026",
+    });
+    expect(ok.ok).toBe(true);
+    expect((await P.loadPortfolioState()).cash).toBe(sampleSeed.cash + 100);
+  });
+
+  it("recovery restores mirror writes after a previously failed mirror", async () => {
+    await P.loadPortfolioState();
+    const store = installLegacyStorage(null);
+    installBrokenStorage(); // broken first…
+    const r1 = await P.commitTrade({
+      kind: "reward", amount: 10, description: "a", txnId: "tx-m1", date: "4 Dec 2026",
+    });
+    expect(r1.ok).toBe(true); // commit unaffected by broken mirror
+
+    // …then storage heals (fresh working window with the same store).
+    const working = new Map<string, string>();
+    (globalThis as unknown as { window: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => (working.has(k) ? working.get(k)! : null),
+        setItem: (k: string, v: string) => void working.set(k, String(v)),
+        removeItem: (k: string) => void working.delete(k),
+        clear: () => working.clear(),
+        key: (i: number) => [...working.keys()][i] ?? null,
+        get length() { return working.size; },
+      },
+    };
+    const r2 = await P.commitTrade({
+      kind: "reward", amount: 20, description: "b", txnId: "tx-m2", date: "4 Dec 2026",
+    });
+    expect(r2.ok).toBe(true);
+    const mirrored = JSON.parse(working.get(P.LEGACY_STORAGE_KEY)!);
+    expect(mirrored.cash).toBe(sampleSeed.cash + 30); // fresh mirror after recovery
+    void store;
   });
 });
