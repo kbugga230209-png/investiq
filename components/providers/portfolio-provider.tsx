@@ -1,303 +1,330 @@
 "use client";
 
+/**
+ * Portfolio provider — client-side state + persistence bridge (local-first).
+ *
+ * Storage contract (see docs/architecture/P0-AUDIT.md):
+ *  - PRIMARY: IndexedDB via Dexie (`lib/persistence.ts`) — atomic, versioned,
+ *    append-only ledger. Mutations are queued and committed to the DB FIRST;
+ *    in-memory state updates only after the commit succeeds.
+ *  - MIRROR: the legacy localStorage blob is rewritten after each successful
+ *    commit as a best-effort rollback backup (never deleted).
+ *  - Hydration-safe: server render always shows the seed snapshot (no
+ *    mismatch); the real DB state loads after mount.
+ */
 import {
   createContext,
-  useCallback,
   useContext,
+  useEffect,
   useMemo,
   useSyncExternalStore,
-  type ReactNode,
 } from "react";
 import {
-  portfolioHoldings as initialHoldings,
+  commitMutation,
+  LEGACY_STORAGE_KEY,
+  loadPortfolioState,
+  parseLegacyBlob,
+  resetPortfolioToSeed,
+} from "@/lib/persistence";
+import {
+  portfolioHoldings,
   sampleSeed,
-  transactions as initialTransactions,
+  transactions as seedTransactions,
   type PortfolioHolding,
   type Transaction,
 } from "@/lib/sample-data";
-import { applyBuy, applySell } from "@/lib/trading";
+import { applyBuy, applySell, type Order, type TradeResult } from "@/lib/trading";
 
-interface TradeResult {
-  ok: boolean;
-  message: string;
-}
-
-interface PortfolioState {
-  /** Virtual cash balance (₹) */
+export interface PortfolioState {
   cash: number;
   holdings: PortfolioHolding[];
+}
+
+interface PortfolioStore {
+  state: PortfolioState;
   transactions: Transaction[];
   hydrated: boolean;
-  buy: (symbol: string, name: string, qty: number, price: number, dayChangePct?: number) => TradeResult;
-  sell: (symbol: string, qty: number, price: number) => TradeResult;
-  /** Credit a simulated reward (quiz/challenge) — always ledgered. */
-  reward: (amount: number, description: string) => TradeResult;
-  reset: () => void;
+  /** Persists atomically (IndexedDB) then updates memory — never partial. */
+  buy(order: Order): Promise<TradeResult>;
+  sell(order: Order): Promise<TradeResult>;
+  /** Credits virtual cash with a ledgered reward transaction. */
+  reward(
+    amount: number,
+    description: string,
+    meta?: { source?: "quiz" | "challenge" | "other"; refId?: string },
+  ): Promise<{ ok: boolean; message: string }>;
+  /** Restores the sample state (sanctioned replace of the ledger). */
+  reset(): Promise<void>;
 }
 
-const STORAGE_KEY = "investiq.portfolio.v1";
-
-interface StoredState {
-  cash: number;
-  holdings: PortfolioHolding[];
+interface Snap {
+  state: PortfolioState;
   transactions: Transaction[];
+  hydrated: boolean;
 }
 
-/* -------------------------------------------------------------------------- */
-/* External store — module-level so it survives HMR and is shared across       */
-/* subscribers. Mirrors what useSyncExternalStore expects (no setState in       */
-/* effects; subscribers are notified on every mutation).                        */
-/* -------------------------------------------------------------------------- */
+const KEY = LEGACY_STORAGE_KEY;
 
-function initialState(): StoredState {
-  // Seed = replay of the sample ledger (lib/trading.ts): cash, holdings and
-  // transactions all come from ONE consistent demo state.
-  return {
-    cash: sampleSeed.cash,
-    holdings: initialHoldings,
-    transactions: initialTransactions,
-  };
-}
+/* ----------------------------- module store ------------------------------ */
 
-let state: StoredState = initialState();
+let state: PortfolioState = {
+  cash: sampleSeed.cash,
+  holdings: portfolioHoldings,
+};
+let transactions: Transaction[] = seedTransactions;
 let hydrated = false;
+let snapshot: Snap = { state, transactions, hydrated };
+
+/** SSR render source: seed state only — identical on server and first paint. */
+const SERVER_SNAPSHOT: Snap = {
+  state: { cash: sampleSeed.cash, holdings: portfolioHoldings },
+  transactions: seedTransactions,
+  hydrated: false,
+};
+
 const listeners = new Set<() => void>();
-
-function notify(): void {
-  for (const cb of listeners) cb();
+function notify() {
+  snapshot = { state, transactions, hydrated };
+  listeners.forEach((l) => l());
 }
-
-function loadFromStorage(): void {
-  if (hydrated || typeof window === "undefined") return;
-  hydrated = true;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as StoredState;
-    if (
-      typeof parsed.cash === "number" &&
-      Array.isArray(parsed.holdings) &&
-      Array.isArray(parsed.transactions)
-    ) {
-      state = parsed;
-    }
-  } catch {
-    /* corrupt storage — fall back to initial state */
-  }
-}
-
-function persist(): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    /* storage unavailable — state stays session-only */
-  }
-}
-
-function subscribe(cb: () => void): () => void {
-  listeners.add(cb);
+function subscribe(l: () => void) {
+  listeners.add(l);
   return () => {
-    listeners.delete(cb);
+    listeners.delete(l);
   };
 }
-
-/**
- * Snapshots MUST be referentially stable (Object.is-equal between calls)
- * or useSyncExternalStore loops forever. We cache the derived object and
- * only rebuild it when the underlying state actually changes.
- */
-interface Snapshot extends StoredState {
-  hydrated: boolean;
+function getSnapshot(): Snap {
+  void ensureLoaded();
+  return snapshot;
 }
-
-let snapshotCache: Snapshot | null = null;
-let cacheSource: StoredState | null = null;
-let cacheHydrated = false;
-
-function getSnapshot(): Snapshot {
-  loadFromStorage();
-  if (!snapshotCache || cacheSource !== state || cacheHydrated !== hydrated) {
-    cacheSource = state;
-    cacheHydrated = hydrated;
-    snapshotCache = { ...state, hydrated };
-  }
-  return snapshotCache;
-}
-
-const SERVER_SNAPSHOT: Snapshot = { ...initialState(), hydrated: false };
-
-function getServerSnapshot(): Snapshot {
+function getServerSnapshot(): Snap {
   return SERVER_SNAPSHOT;
 }
 
-/* ------------------------------ Actions ---------------------------------- */
-
-function buy(
-  symbol: string,
-  name: string,
-  qty: number,
-  price: number,
-  dayChangePct = 0,
-): TradeResult {
-  const result = applyBuy(
-    { cash: state.cash, holdings: state.holdings },
-    { symbol, name, qty, price, dayChangePct },
-  );
-  if (!result.ok || !result.next) {
-    return { ok: false, message: result.message };
-  }
-
-  const cost = qty * price;
-  const tx: Transaction = {
-    id: `tx-${Date.now()}`,
-    date: new Date().toLocaleDateString("en-IN", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    }),
-    type: "buy",
-    symbol,
-    description: `Bought ${qty} share${qty > 1 ? "s" : ""}`,
-    qty,
-    price,
-    amount: -cost,
-  };
-
-  // Atomic swap of the whole state (cash + holdings + ledger move together).
-  state = { ...result.next, transactions: [tx, ...state.transactions] };
-  persist();
-  notify();
-  return { ok: true, message: result.message };
+/** Single-flight async load: existing rows → legacy migration → seed. */
+let loadPromise: Promise<void> | null = null;
+function ensureLoaded(): Promise<void> {
+  if (loadPromise) return loadPromise;
+  loadPromise = (async () => {
+    try {
+      const snap = await loadPortfolioState();
+      state = { cash: snap.cash, holdings: snap.holdings };
+      transactions = snap.transactions;
+    } catch {
+      // Degraded path: IndexedDB unavailable (private mode etc.) — fall back
+      // to the legacy localStorage blob, else the seed. Nothing is deleted.
+      try {
+        const parsed = parseLegacyBlob(window.localStorage.getItem(KEY));
+        if (parsed) {
+          state = { cash: parsed.cash, holdings: parsed.holdings };
+          transactions = parsed.transactions;
+        }
+      } catch {
+        /* keep seed */
+      }
+    }
+    hydrated = true;
+    notify();
+  })();
+  return loadPromise;
 }
 
-function sell(symbol: string, qty: number, price: number): TradeResult {
-  const result = applySell(
-    { cash: state.cash, holdings: state.holdings },
-    { symbol, name: symbol, qty, price },
-  );
-  if (!result.ok || !result.next) {
-    return { ok: false, message: result.message };
-  }
-
-  const proceeds = qty * price;
-  const tx: Transaction = {
-    id: `tx-${Date.now()}`,
-    date: new Date().toLocaleDateString("en-IN", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    }),
-    type: "sell",
-    symbol,
-    description: `Sold ${qty} share${qty > 1 ? "s" : ""}`,
-    qty,
-    price,
-    amount: proceeds,
-  };
-
-  // Atomic swap — proceeds, position update and ledger entry land together.
-  state = { ...result.next, transactions: [tx, ...state.transactions] };
-  persist();
-  notify();
-  // result.message includes the realised P&L for this sell.
-  return { ok: true, message: result.message };
-}
-
-function reward(amount: number, description: string): TradeResult {
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return { ok: false, message: "Invalid reward amount." };
-  }
-  const tx: Transaction = {
-    id: `tx-${Date.now()}`,
-    date: new Date().toLocaleDateString("en-IN", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    }),
-    type: "reward",
-    symbol: "—",
-    description,
-    amount,
-  };
-  state = {
-    cash: Math.round((state.cash + amount) * 100) / 100,
-    holdings: state.holdings,
-    transactions: [tx, ...state.transactions],
-  };
-  persist();
-  notify();
-  return { ok: true, message: `+₹${amount} virtual reward credited.` };
-}
-
-function reset(): void {
-  state = initialState();
-  hydrated = true;
+/** Best-effort mirror of state into the legacy key (rollback backup). */
+function mirrorLegacy() {
   try {
-    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({ cash: state.cash, holdings: state.holdings, transactions }),
+    );
   } catch {
-    /* ignore */
+    /* quota/private mode — DB already committed */
   }
-  notify();
 }
 
-/* -------------------------------------------------------------------------- */
-
-const PortfolioContext = createContext<PortfolioState | null>(null);
-
-/**
- * Client-side virtual portfolio engine.
- * Trades are REAL within this simulation (state updates, balance checks,
- * transaction history) but always use virtual currency. Persisted in
- * localStorage per browser — no server, no real money.
- */
-export function PortfolioProvider({ children }: { children: ReactNode }) {
-  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-
-  const buyCb = useCallback(
-    (
-      symbol: string,
-      name: string,
-      qty: number,
-      price: number,
-      dayChangePct?: number,
-    ) => buy(symbol, name, qty, price, dayChangePct),
-    [],
+/** Serializes mutations so concurrent clicks can never interleave commits. */
+let mutationChain: Promise<unknown> = Promise.resolve();
+function enqueue<T>(fn: () => Promise<T>): Promise<T> {
+  const run = mutationChain.then(fn, fn);
+  mutationChain = run.then(
+    () => undefined,
+    () => undefined,
   );
-  const sellCb = useCallback(
-    (symbol: string, qty: number, price: number) => sell(symbol, qty, price),
-    [],
-  );
-  const rewardCb = useCallback(
-    (amount: number, description: string) => reward(amount, description),
-    [],
-  );
-  const resetCb = useCallback(() => reset(), []);
+  return run;
+}
 
-  const value = useMemo(
+function fmtDate(d: Date): string {
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/* -------------------------------- store API ------------------------------ */
+
+async function buy(order: Order): Promise<TradeResult> {
+  return enqueue(async () => {
+    await ensureLoaded();
+    if (!hydrated) return { ok: false, message: "Loading your portfolio — try again." };
+    const result = applyBuy({ cash: state.cash, holdings: state.holdings }, order);
+    if (!result.ok || !result.next) return { ok: false, message: result.message };
+
+    const now = Date.now();
+    const txn: Transaction = {
+      id: `tx-${now}`,
+      date: fmtDate(new Date(now)),
+      type: "buy",
+      symbol: order.symbol,
+      description: `Bought ${order.qty} share(s) at ₹${order.price.toFixed(2)}`,
+      qty: order.qty,
+      price: order.price,
+      amount: order.qty * order.price,
+    };
+    try {
+      await commitMutation({
+        next: result.next,
+        txn,
+        order: { id: `ord-${now}`, symbol: order.symbol, side: "buy", qty: order.qty, price: order.price },
+      });
+    } catch {
+      return { ok: false, message: "Couldn't save this order — nothing was applied." };
+    }
+    state = result.next;
+    transactions = [txn, ...transactions];
+    mirrorLegacy();
+    notify();
+    return { ok: true, message: result.message };
+  });
+}
+
+async function sell(order: Order): Promise<TradeResult> {
+  return enqueue(async () => {
+    await ensureLoaded();
+    if (!hydrated) return { ok: false, message: "Loading your portfolio — try again." };
+    const result = applySell({ cash: state.cash, holdings: state.holdings }, order);
+    if (!result.ok || !result.next) return { ok: false, message: result.message };
+
+    const now = Date.now();
+    const txn: Transaction = {
+      id: `tx-${now}`,
+      date: fmtDate(new Date(now)),
+      type: "sell",
+      symbol: order.symbol,
+      description: `Sold ${order.qty} share(s) at ₹${order.price.toFixed(2)}`,
+      qty: order.qty,
+      price: order.price,
+      amount: order.qty * order.price,
+    };
+    try {
+      await commitMutation({
+        next: result.next,
+        txn,
+        order: { id: `ord-${now}`, symbol: order.symbol, side: "sell", qty: order.qty, price: order.price },
+      });
+    } catch {
+      return { ok: false, message: "Couldn't save this sale — nothing was applied." };
+    }
+    state = result.next;
+    transactions = [txn, ...transactions];
+    mirrorLegacy();
+    notify();
+    return { ok: true, message: result.message };
+  });
+}
+
+async function reward(
+  amount: number,
+  description: string,
+  meta?: { source?: "quiz" | "challenge" | "other"; refId?: string },
+): Promise<{ ok: boolean; message: string }> {
+  if (amount <= 0) return { ok: false, message: "Invalid reward" };
+  return enqueue(async () => {
+    await ensureLoaded();
+    const now = Date.now();
+    const txn: Transaction = {
+      id: `tx-${now}`,
+      date: fmtDate(new Date(now)),
+      type: "reward",
+      symbol: "—",
+      description,
+      amount,
+    };
+    try {
+      await commitMutation({
+        next: { cash: state.cash + amount, holdings: state.holdings },
+        txn,
+        reward: { source: meta?.source ?? "other", refId: meta?.refId },
+      });
+    } catch {
+      return { ok: false, message: "Couldn't save this reward." };
+    }
+    state = { cash: state.cash + amount, holdings: state.holdings };
+    transactions = [txn, ...transactions];
+    mirrorLegacy();
+    notify();
+    return { ok: true, message: `+₹${amount} credited!` };
+  });
+}
+
+async function reset(): Promise<void> {
+  return enqueue(async () => {
+    await ensureLoaded();
+    const snap = await resetPortfolioToSeed();
+    state = { cash: snap.cash, holdings: snap.holdings };
+    transactions = snap.transactions;
+    mirrorLegacy();
+    notify();
+  });
+}
+
+/* ------------------------------ React wiring ----------------------------- */
+
+interface PortfolioContextValue extends PortfolioStore {
+  snapshot: Snap;
+}
+
+const PortfolioContext = createContext<PortfolioContextValue | null>(null);
+
+export function PortfolioProvider({ children }: { children: React.ReactNode }) {
+  const snap = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+
+  // Kick off DB load immediately after hydration.
+  useEffect(() => {
+    void ensureLoaded();
+  }, []);
+
+  // buy/sell/reward/reset are module-level (stable) — only `snap` varies.
+  const value = useMemo<PortfolioContextValue>(
     () => ({
-      cash: snapshot.cash,
-      holdings: snapshot.holdings,
-      transactions: snapshot.transactions,
-      hydrated: snapshot.hydrated,
-      buy: buyCb,
-      sell: sellCb,
-      reward: rewardCb,
-      reset: resetCb,
+      snapshot: snap,
+      state: snap.state,
+      transactions: snap.transactions,
+      hydrated: snap.hydrated,
+      buy,
+      sell,
+      reward,
+      reset,
     }),
-    [snapshot, buyCb, sellCb, rewardCb, resetCb],
+    [snap],
   );
 
-  return (
-    <PortfolioContext.Provider value={value}>
-      {children}
-    </PortfolioContext.Provider>
-  );
+  return <PortfolioContext.Provider value={value}>{children}</PortfolioContext.Provider>;
 }
 
-export function usePortfolio(): PortfolioState {
-  const ctx = useContext(PortfolioContext);
-  if (!ctx) {
-    throw new Error("usePortfolio must be used within PortfolioProvider");
-  }
-  return ctx;
+export function usePortfolio() {
+  const v = useContext(PortfolioContext);
+  if (!v) throw new Error("usePortfolio must be used within PortfolioProvider");
+  return {
+    cash: v.state.cash,
+    holdings: v.state.holdings,
+    state: v.state,
+    transactions: v.transactions,
+    buy: v.buy,
+    sell: v.sell,
+    reward: v.reward,
+    reset: v.reset,
+  };
 }
+
+/** True once IndexedDB (or the fallback) has been loaded into memory. */
+export function useHydrated() {
+  return useContext(PortfolioContext)?.hydrated ?? false;
+}
+
+export type { TradeResult, Order, PortfolioHolding, Transaction };

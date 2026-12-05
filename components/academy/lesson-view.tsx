@@ -14,6 +14,7 @@ import { useSound } from "@/components/providers/sound-provider";
 import { quizzes, type LessonModule } from "@/lib/sample-data";
 import { gradeQuiz, QUIZ_PASS_PCT } from "@/lib/academy";
 import { usePortfolio } from "@/components/providers/portfolio-provider";
+import { recordQuizAttempt } from "@/lib/persistence";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -59,11 +60,20 @@ export function LessonView({ module, onExit, onComplete }: LessonViewProps) {
     }
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
     if (isLast) {
+      // Persist the attempt (pass or fail) — non-critical if storage is down.
+      try {
+        await recordQuizAttempt({ moduleId: module.id, answers, score, pct, passed });
+      } catch {
+        /* best effort — grading and UX are unaffected */
+      }
       // Completion is granted exactly once, and only on a passing score.
       if (passed) {
-        reward(250, `Completed quiz: ${module.title}`);
+        await reward(250, `Completed quiz: ${module.title}`, {
+          source: "quiz",
+          refId: module.id,
+        });
         onComplete();
         play("achievement");
       } else {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   BookOpen,
   CheckCircle2,
@@ -25,6 +25,7 @@ import {
   totalLessons,
 } from "@/lib/academy";
 import { useSound } from "@/components/providers/sound-provider";
+import { getAcademyProgress, saveAcademyProgress } from "@/lib/persistence";
 import { cn } from "@/lib/utils";
 
 export default function AcademyPage() {
@@ -39,6 +40,22 @@ export default function AcademyPage() {
       modules.map((m) => [m.id, { progressPct: m.progressPct, status: m.status }]),
     ),
   );
+
+  // Hydrate persisted progress from IndexedDB after mount (seed first → no
+  // hydration mismatch; stored rows override the sample baseline).
+  useEffect(() => {
+    let cancelled = false;
+    getAcademyProgress()
+      .then((stored) => {
+        if (cancelled || Object.keys(stored).length === 0) return;
+        setProgress((prev) => ({ ...prev, ...stored }));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const synced = modules.map((m) => ({ ...m, ...progress[m.id] }));
   const overallProgress = overallModuleProgress(synced);
 
@@ -55,6 +72,9 @@ export default function AcademyPage() {
               ...prev,
               [id]: { progressPct: 100, status: "completed" },
             }));
+            void saveAcademyProgress(id, { progressPct: 100, status: "completed" }).catch(
+              () => {},
+            );
           }}
         />
       </div>

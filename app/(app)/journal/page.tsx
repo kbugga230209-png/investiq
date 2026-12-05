@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Plus,
   CalendarDays,
@@ -11,6 +11,7 @@ import {
 import { Reveal, Stagger } from "@/components/motion/reveal";
 import { useSound } from "@/components/providers/sound-provider";
 import { journalEntries, type JournalEntry } from "@/lib/sample-data";
+import { addJournalEntry, getJournalEntries } from "@/lib/persistence";
 import { cn } from "@/lib/utils";
 
 const emotionStyles: Record<JournalEntry["emotion"], string> = {
@@ -24,6 +25,34 @@ const emotionStyles: Record<JournalEntry["emotion"], string> = {
 export default function JournalPage() {
   const { play } = useSound();
   const [entries, setEntries] = useState(journalEntries);
+
+  // Hydrate user-written entries from IndexedDB (user rows sit above seeds).
+  useEffect(() => {
+    let cancelled = false;
+    getJournalEntries()
+      .then((rows) => {
+        if (cancelled || rows.length === 0) return;
+        setEntries((prev) => {
+          const existing = new Set(prev.map((e) => e.id));
+          const incoming = rows
+            .filter((r) => !existing.has(r.id))
+            .map<JournalEntry>((r) => ({
+              id: r.id,
+              date: r.date,
+              symbol: r.symbol,
+              title: r.title,
+              thesis: r.thesis,
+              emotion: (r.emotion as JournalEntry["emotion"]) ?? "Neutral",
+              ...(r.tags ? { tags: r.tags } : {}),
+            }));
+          return incoming.length > 0 ? [...incoming, ...prev] : prev;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [composing, setComposing] = useState(false);
   const [draftSymbol, setDraftSymbol] = useState("");
   const [draftTitle, setDraftTitle] = useState("");
@@ -46,6 +75,14 @@ export default function JournalPage() {
       emotion: draftEmotion,
     };
     setEntries((prev) => [entry, ...prev]);
+    void addJournalEntry({
+      id: entry.id,
+      date: entry.date,
+      symbol: entry.symbol,
+      title: entry.title,
+      thesis: entry.thesis,
+      emotion: entry.emotion,
+    }).catch(() => {});
     setDraftSymbol("");
     setDraftTitle("");
     setDraftThesis("");

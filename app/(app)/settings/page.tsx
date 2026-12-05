@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import {
   Volume2,
@@ -11,11 +11,21 @@ import {
   User,
   Shield,
   Info,
+  Download,
+  Upload,
+  ShieldCheck,
 } from "lucide-react";
 import { Reveal } from "@/components/motion/reveal";
 import { useSound } from "@/components/providers/sound-provider";
 import { usePortfolio } from "@/components/providers/portfolio-provider";
 import { playSound } from "@/lib/sfx";
+import {
+  exportAll,
+  getSetting,
+  importAll,
+  reconcileDb,
+  setSetting,
+} from "@/lib/persistence";
 import { cn } from "@/lib/utils";
 
 function ToggleRow({
@@ -93,7 +103,19 @@ export default function SettingsPage() {
   const { reset } = usePortfolio();
   const [notifications, setNotifications] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmImport, setConfirmImport] = useState(false);
+  const [dataStatus, setDataStatus] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const reducedMotion = useReducedMotion();
+
+  // Notifications preference is stored in the local database (IndexedDB).
+  useEffect(() => {
+    getSetting<boolean>("notifications")
+      .then((v) => {
+        if (typeof v === "boolean") setNotifications(v);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleReset = () => {
     if (!confirmReset) {
@@ -101,9 +123,60 @@ export default function SettingsPage() {
       setTimeout(() => setConfirmReset(false), 3500);
       return;
     }
-    reset();
+    void reset();
     setConfirmReset(false);
     playSound("success");
+  };
+
+  /* ------------------------------ Your data ----------------------------- */
+  const handleExport = async () => {
+    try {
+      const { payload, byteSize } = await exportAll();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `investiq-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setDataStatus(`Exported a ${(byteSize / 1024).toFixed(1)} KB backup.`);
+    } catch {
+      setDataStatus("Export failed — database unavailable.");
+    }
+  };
+
+  const handleImportFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const result = await importAll(JSON.parse(text) as unknown);
+      if (result.ok) {
+        const rows = Object.values(result.restored).reduce((a, b) => a + b, 0);
+        setDataStatus(`Restored ${rows} rows. Reloading…`);
+        setTimeout(() => window.location.reload(), 700);
+      } else {
+        setDataStatus(result.error);
+      }
+    } catch {
+      setDataStatus("Could not read that file as JSON.");
+    } finally {
+      if (fileRef.current) fileRef.current.value = "";
+      setConfirmImport(false);
+    }
+  };
+
+  const handleVerify = async () => {
+    try {
+      const { ok, issues } = await reconcileDb();
+      setDataStatus(
+        ok
+          ? "Verified: cash and holdings match a full replay of the ledger."
+          : `Mismatch detected: ${issues.map((i) => i.field).join(", ")}`,
+      );
+    } catch {
+      setDataStatus("Verify failed — database unavailable.");
+    }
   };
 
   return (
@@ -149,7 +222,10 @@ export default function SettingsPage() {
               title="Notifications"
               description="Browser notifications for challenge deadlines and lesson reminders. Not yet available — planned for a future release."
               checked={notifications}
-              onChange={setNotifications}
+              onChange={(v) => {
+                setNotifications(v);
+                void setSetting("notifications", v).catch(() => {});
+              }}
               disabled
               badge="Planned"
             />
@@ -253,6 +329,122 @@ export default function SettingsPage() {
                 {confirmReset ? "Click again to confirm" : "Reset portfolio"}
               </button>
             </div>
+          </div>
+        </section>
+      </Reveal>
+
+      {/* Your data */}
+      <Reveal delay={0.19} className="mt-6">
+        <section
+          aria-label="Your data"
+          className="overflow-hidden rounded-2xl border border-border bg-card"
+        >
+          <h2 className="border-b border-border px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Your data
+          </h2>
+          <div className="space-y-5 px-5 py-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex gap-3.5">
+                <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Download className="size-4.5" strokeWidth={1.8} />
+                </span>
+                <div>
+                  <p className="text-sm font-medium text-foreground">
+                    Export backup
+                  </p>
+                  <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
+                    Download a JSON file with your portfolio, ledger, academy
+                    progress, journal and settings. Stored only on this device.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleExport()}
+                className="shrink-0 rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground transition-all hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                Export JSON
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex gap-3.5">
+                <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Upload className="size-4.5" strokeWidth={1.8} />
+                </span>
+                <div>
+                  <p className="text-sm font-medium text-foreground">
+                    Restore from backup
+                  </p>
+                  <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
+                    Replaces current local data with a previously exported
+                    backup file. Invalid files are rejected without changing
+                    anything.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!confirmImport) {
+                    setConfirmImport(true);
+                    setTimeout(() => setConfirmImport(false), 3500);
+                    return;
+                  }
+                  fileRef.current?.click();
+                }}
+                className={cn(
+                  "shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition-all focus-visible:outline-2 focus-visible:outline-ring",
+                  confirmImport
+                    ? "bg-warning text-background"
+                    : "border border-border text-foreground hover:bg-accent",
+                )}
+              >
+                {confirmImport ? "Click again to choose file" : "Import backup"}
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleImportFile(f);
+                }}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex gap-3.5">
+                <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <ShieldCheck className="size-4.5" strokeWidth={1.8} />
+                </span>
+                <div>
+                  <p className="text-sm font-medium text-foreground">
+                    Verify integrity
+                  </p>
+                  <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
+                    Replays your full transaction ledger and checks that cash
+                    and holdings still match it exactly.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleVerify()}
+                className="shrink-0 rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground transition-all hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                Verify
+              </button>
+            </div>
+
+            <p
+              role="status"
+              aria-live="polite"
+              className="min-h-4 text-xs leading-relaxed text-muted-foreground"
+            >
+              {dataStatus}
+            </p>
           </div>
         </section>
       </Reveal>

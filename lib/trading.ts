@@ -256,6 +256,66 @@ export function applySell(state: PortfolioState, order: Order): TradeResult {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Reconciliation — wallet/holdings must equal a fresh replay of the ledger    */
+/* -------------------------------------------------------------------------- */
+
+export interface ReconcileIssue {
+  field: string;
+  expected: number | string;
+  actual: number | string;
+}
+
+/**
+ * Verifies stored state against a clean replay of its own append-only
+ * ledger: cash, quantities and average prices must match exactly.
+ * `currentPrice`/`dayChangePct` are market marks and are not reconciled.
+ */
+export function reconcileState(state: PortfolioState & { transactions: Transaction[] }): ReconcileIssue[] {
+  const issues: ReconcileIssue[] = [];
+  let replay: ReplayResult;
+  try {
+    replay = replayLedger(state.transactions);
+  } catch (err) {
+    return [
+      {
+        field: "transactions",
+        expected: "replayable ledger",
+        actual: err instanceof Error ? err.message : "replay failed",
+      },
+    ];
+  }
+
+  if (r2(replay.cash) !== r2(state.cash)) {
+    issues.push({ field: "cash", expected: replay.cash, actual: state.cash });
+  }
+
+  const bySymbol = new Map(state.holdings.map((h) => [h.symbol, h]));
+  for (const h of replay.holdings) {
+    const stored = bySymbol.get(h.symbol);
+    if (!stored) {
+      issues.push({ field: `holdings.${h.symbol}`, expected: h.qty, actual: 0 });
+      continue;
+    }
+    if (stored.qty !== h.qty) {
+      issues.push({ field: `holdings.${h.symbol}.qty`, expected: h.qty, actual: stored.qty });
+    }
+    if (r2(stored.avgBuyPrice) !== r2(h.avgBuyPrice)) {
+      issues.push({
+        field: `holdings.${h.symbol}.avgBuyPrice`,
+        expected: h.avgBuyPrice,
+        actual: stored.avgBuyPrice,
+      });
+    }
+  }
+  for (const stored of state.holdings) {
+    if (!replay.holdings.some((h) => h.symbol === stored.symbol)) {
+      issues.push({ field: `holdings.${stored.symbol}`, expected: 0, actual: stored.qty });
+    }
+  }
+  return issues;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Ledger replay (seed construction + invariant testing)                       */
 /* -------------------------------------------------------------------------- */
 

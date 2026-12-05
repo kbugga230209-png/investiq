@@ -2,7 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, AlertCircle, Wallet, ArrowLeftRight } from "lucide-react";
-import { usePortfolio } from "@/components/providers/portfolio-provider";
+import { useHydrated, usePortfolio } from "@/components/providers/portfolio-provider";
 import { useSound } from "@/components/providers/sound-provider";
 import { formatINR, formatINRPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,7 @@ interface OrderTicketProps {
  */
 export function OrderTicket({ stock }: OrderTicketProps) {
   const { cash, holdings, buy, sell } = usePortfolio();
+  const hydrated = useHydrated();
   const { play } = useSound();
 
   const [side, setSide] = useState<"buy" | "sell">("buy");
@@ -38,7 +39,7 @@ export function OrderTicket({ stock }: OrderTicketProps) {
   // Duplicate-submission guard: swallow rapid re-fires of the same submit.
   const lastSubmitAt = useRef(0);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const now = Date.now();
     if (now - lastSubmitAt.current < 400) {
@@ -67,10 +68,15 @@ export function OrderTicket({ stock }: OrderTicketProps) {
       return;
     }
 
-    const res =
-      side === "buy"
-        ? buy(stock.symbol, stock.name, qtyNum, stock.price, stock.changePct)
-        : sell(stock.symbol, qtyNum, stock.price);
+    const res = await (side === "buy"
+      ? buy({
+          symbol: stock.symbol,
+          name: stock.name,
+          qty: qtyNum,
+          price: stock.price,
+          dayChangePct: stock.changePct,
+        })
+      : sell({ symbol: stock.symbol, name: stock.name, qty: qtyNum, price: stock.price }));
 
     setResult(res);
     if (res.ok) {
@@ -231,7 +237,7 @@ export function OrderTicket({ stock }: OrderTicketProps) {
           {/* Submit */}
           <button
             type="submit"
-            disabled={!validQty || cashShort || notHeld}
+            disabled={!hydrated || !validQty || cashShort || notHeld}
             className={cn(
               "flex h-11 w-full items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-50",
               side === "buy"
