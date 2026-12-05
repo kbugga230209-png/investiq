@@ -1,12 +1,8 @@
 "use client";
 
-import {
-  animate,
-  motion,
-  useReducedMotion,
-  type Variants,
-} from "motion/react";
+import { animate, motion, type Variants } from "motion/react";
 import { useEffect, useRef, type ReactNode } from "react";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { cn } from "@/lib/utils";
 
 interface RevealProps {

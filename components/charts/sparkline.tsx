@@ -1,6 +1,7 @@
 "use client";
 
-import { useReducedMotion, motion } from "motion/react";
+import { motion } from "motion/react";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
 
 interface SparklineProps {
   /** Series of values (oldest → newest) */

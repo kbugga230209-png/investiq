@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
 import {
   Volume2,
   VolumeX,
@@ -86,29 +87,13 @@ function ToggleRow({
   );
 }
 
-/* System reduced-motion preference as an external store. */
-function subscribeReducedMotion(cb: () => void): () => void {
-  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-  mq.addEventListener("change", cb);
-  return () => mq.removeEventListener("change", cb);
-}
-function getReducedMotionSnapshot(): boolean {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-function getReducedMotionServerSnapshot(): boolean {
-  return false;
-}
 
 export default function SettingsPage() {
   const { enabled: soundOn, setEnabled: setSound } = useSound();
   const { reset } = usePortfolio();
   const [notifications, setNotifications] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  const reducedMotion = useSyncExternalStore(
-    subscribeReducedMotion,
-    getReducedMotionSnapshot,
-    getReducedMotionServerSnapshot,
-  );
+  const reducedMotion = useReducedMotion();
 
   const handleReset = () => {
     if (!confirmReset) {
