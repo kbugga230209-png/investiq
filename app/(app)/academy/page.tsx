@@ -12,17 +12,35 @@ import {
 } from "lucide-react";
 import { LessonView } from "@/components/academy/lesson-view";
 import { Reveal, Stagger } from "@/components/motion/reveal";
-import { modules, type LessonModule } from "@/lib/sample-data";
+import {
+  modules,
+  performanceStats,
+  sampleAcademyStats,
+  type LessonModule,
+} from "@/lib/sample-data";
+import {
+  canOpenModule,
+  completedLessons,
+  overallModuleProgress,
+  totalLessons,
+} from "@/lib/academy";
 import { useSound } from "@/components/providers/sound-provider";
 import { cn } from "@/lib/utils";
-
-const overallProgress = Math.round(
-  modules.reduce((sum, m) => sum + m.progressPct, 0) / modules.length,
-);
 
 export default function AcademyPage() {
   const { play } = useSound();
   const [activeModule, setActiveModule] = useState<LessonModule | null>(null);
+  // Session progress overlay — quiz passes mark modules complete (sample
+  // base values come from lib/sample-data; everything displayed derives here).
+  const [progress, setProgress] = useState<
+    Record<string, { progressPct: number; status: LessonModule["status"] }>
+  >(() =>
+    Object.fromEntries(
+      modules.map((m) => [m.id, { progressPct: m.progressPct, status: m.status }]),
+    ),
+  );
+  const synced = modules.map((m) => ({ ...m, ...progress[m.id] }));
+  const overallProgress = overallModuleProgress(synced);
 
   if (activeModule) {
     return (
@@ -30,7 +48,14 @@ export default function AcademyPage() {
         <LessonView
           module={activeModule}
           onExit={() => setActiveModule(null)}
-          onComplete={() => play("success")}
+          onComplete={() => {
+            play("success");
+            const id = activeModule.id;
+            setProgress((prev) => ({
+              ...prev,
+              [id]: { progressPct: 100, status: "completed" },
+            }));
+          }}
         />
       </div>
     );
@@ -41,8 +66,11 @@ export default function AcademyPage() {
       <Reveal>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            <h1 className="flex flex-wrap items-center gap-3 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
               Academy
+              <span className="rounded-full border border-warning/30 bg-warning/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-warning">
+                Sample curriculum
+              </span>
             </h1>
             <p className="mt-1.5 text-sm text-muted-foreground">
               Structured modules from first principles to portfolio
@@ -75,18 +103,18 @@ export default function AcademyPage() {
         {[
           {
             icon: BookOpen,
-            label: "Lessons completed",
-            value: "9 / 43",
+            label: "Lessons completed (sample progress)",
+            value: `${completedLessons(synced)} / ${totalLessons(synced)}`,
           },
           {
             icon: Target,
-            label: "Average quiz score",
-            value: "86%",
+            label: "Average quiz score (sample cohort)",
+            value: `${sampleAcademyStats.avgQuizScore}%`,
           },
           {
             icon: Trophy,
-            label: "Coins earned",
-            value: "3,250",
+            label: "Coins earned (sample)",
+            value: performanceStats.coins.toLocaleString("en-IN"),
           },
         ].map((s, i) => (
           <Reveal key={s.label} delay={i * 0.06}>
@@ -107,11 +135,11 @@ export default function AcademyPage() {
 
       {/* Modules */}
       <Stagger className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-3" staggerDelay={0.07}>
-        {modules.map((m) => {
+        {synced.map((m) => {
           const locked = m.status === "locked";
           const inProgress = m.status === "in-progress";
           const completed = m.status === "completed";
-          const canOpen = !locked;
+          const canOpen = canOpenModule(m);
 
           return (
             <button

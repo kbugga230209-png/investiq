@@ -72,7 +72,7 @@ export function SimulatorPreview() {
                         : "text-negative",
                     )}
                   >
-                    {formatPct(performanceStats.unrealisedPnlPct)} overall
+                    {formatPct(performanceStats.overallReturnPct)} overall
                   </p>
                 </div>
                 <Button size="sm" asChild className="hidden sm:inline-flex">

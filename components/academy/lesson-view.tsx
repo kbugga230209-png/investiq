@@ -11,7 +11,9 @@ import {
   Trophy,
 } from "lucide-react";
 import { useSound } from "@/components/providers/sound-provider";
-import { sampleQuiz, type LessonModule } from "@/lib/sample-data";
+import { quizzes, type LessonModule } from "@/lib/sample-data";
+import { gradeQuiz, QUIZ_PASS_PCT } from "@/lib/academy";
+import { usePortfolio } from "@/components/providers/portfolio-provider";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -29,22 +31,28 @@ type Phase = "reading" | "quiz" | "done";
  */
 export function LessonView({ module, onExit, onComplete }: LessonViewProps) {
   const { play } = useSound();
+  const { reward } = usePortfolio();
   const [phase, setPhase] = useState<Phase>("reading");
   const [qIndex, setQIndex] = useState(0);
-  const [selected, setSelected] = useState<number | null>(null);
-  const [revealed, setRevealed] = useState(false);
-  const [score, setScore] = useState(0);
+  // One entry per question: chosen option index, or null while unanswered.
+  const [answers, setAnswers] = useState<(number | null)[]>(() =>
+    Array((quizzes[module.id] ?? quizzes.m1).length).fill(null),
+  );
 
-  const question = sampleQuiz[qIndex];
-  const isLast = qIndex === sampleQuiz.length - 1;
+  // Each module has its own quiz set (5 questions with explanations).
+  const quiz = quizzes[module.id] ?? quizzes.m1;
+  const question = quiz[qIndex];
+  const isLast = qIndex === quiz.length - 1;
+  const selected = answers[qIndex];
+  const revealed = selected !== null;
+  const { score, pct, passed } = gradeQuiz(quiz, answers);
 
   const handleSelect = (idx: number) => {
     if (revealed) return;
-    setSelected(idx);
-    setRevealed(true);
-    const correct = idx === question.correctIndex;
-    if (correct) {
-      setScore((s) => s + 1);
+    const next = [...answers];
+    next[qIndex] = idx;
+    setAnswers(next);
+    if (idx === question.correctIndex) {
       play("correct");
     } else {
       play("incorrect");
@@ -53,15 +61,25 @@ export function LessonView({ module, onExit, onComplete }: LessonViewProps) {
 
   const handleNext = () => {
     if (isLast) {
+      // Completion is granted exactly once, and only on a passing score.
+      if (passed) {
+        reward(250, `Completed quiz: ${module.title}`);
+        onComplete();
+        play("achievement");
+      } else {
+        play("success");
+      }
       setPhase("done");
-      play(score >= sampleQuiz.length * 0.6 ? "achievement" : "success");
-      onComplete();
     } else {
       setQIndex((i) => i + 1);
-      setSelected(null);
-      setRevealed(false);
       play("click");
     }
+  };
+
+  const handleRetake = () => {
+    setPhase("quiz");
+    setQIndex(0);
+    setAnswers(Array(quiz.length).fill(null));
   };
 
   /* ---------------------------- Reading phase ---------------------------- */
@@ -93,7 +111,7 @@ export function LessonView({ module, onExit, onComplete }: LessonViewProps) {
               </span>
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <BookOpen className="size-3.5" />
-                Lesson 1 of {module.lessons}
+                {module.lessons} lessons in curriculum · preview
               </span>
             </div>
             <h1 className="mt-4 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
@@ -132,19 +150,15 @@ export function LessonView({ module, onExit, onComplete }: LessonViewProps) {
                   Core idea
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-foreground/85">
-                  Investing is about trading money today for more money
-                  tomorrow — but the path is never a straight line. Your job
-                  as a beginner is not to predict perfectly; it&apos;s to
-                  build processes that keep you calm and consistent when prices
-                  move against you.
+                  {module.coreIdea}
                 </p>
               </div>
 
               <p className="text-sm text-muted-foreground">
                 <em>
-                  This demo lesson summarises sample curriculum content. The
-                  full writing for all modules ships with the complete
-                  academy.
+                  Preview lesson — sample curriculum. Full lesson-by-lesson
+                  writing for all {module.lessons} lessons ships with the
+                  complete academy release.
                 </em>
               </p>
             </div>
@@ -194,11 +208,11 @@ export function LessonView({ module, onExit, onComplete }: LessonViewProps) {
                 Quiz · {module.title}
               </p>
               <p className="font-mono text-xs text-muted-foreground tnum">
-                {qIndex + 1} / {sampleQuiz.length}
+                {qIndex + 1} / {quiz.length}
               </p>
             </div>
             <div className="mt-3 flex gap-1.5">
-              {sampleQuiz.map((_, i) => (
+              {quiz.map((_, i) => (
                 <span
                   key={i}
                   className={cn(
@@ -292,7 +306,7 @@ export function LessonView({ module, onExit, onComplete }: LessonViewProps) {
 
             <div className="mt-7 flex justify-between">
               <span className="font-mono text-xs text-muted-foreground tnum">
-                Score: {score} / {sampleQuiz.length}
+                Score: {score} / {quiz.length}
               </span>
               <Button
                 onClick={handleNext}
@@ -310,9 +324,6 @@ export function LessonView({ module, onExit, onComplete }: LessonViewProps) {
   }
 
   /* ---------------------------- Completion phase --------------------------- */
-  const pct = Math.round((score / sampleQuiz.length) * 100);
-  const passed = pct >= 60;
-
   return (
     <div className="mx-auto max-w-md">
       <div className="overflow-hidden rounded-2xl border border-border bg-card text-center">
@@ -335,8 +346,10 @@ export function LessonView({ module, onExit, onComplete }: LessonViewProps) {
             {passed ? "Lesson complete!" : "Good effort — try again?"}
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            You scored {score} of {sampleQuiz.length} ({pct}%)
-            {passed && " — that's +150 IQ Coins added to your balance."}
+            You scored {score} of {quiz.length} ({pct}%)
+            {passed
+              ? " — a ₹250 virtual reward was credited to your cash."
+              : ` — the pass mark is ${QUIZ_PASS_PCT}%.`}
           </p>
 
           {/* Score ring */}
@@ -351,23 +364,15 @@ export function LessonView({ module, onExit, onComplete }: LessonViewProps) {
           <Button
             onClick={() => {
               play("click");
-              onComplete();
               onExit();
             }}
           >
             Back to academy
           </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              play("click");
-              setPhase("quiz");
-              setQIndex(0);
-              setSelected(null);
-              setRevealed(false);
-              setScore(0);
-            }}
-          >
+          <Button variant="outline" onClick={() => {
+            play("click");
+            handleRetake();
+          }}>
             Retake quiz
           </Button>
         </div>

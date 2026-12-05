@@ -23,25 +23,28 @@ import {
   formatPct,
   formatSignedINR,
 } from "@/lib/format";
+import {
+  investedValue,
+  marketValue,
+  portfolioTotal,
+  unrealisedPnl,
+  overallReturn,
+} from "@/lib/trading";
+import { INITIAL_VIRTUAL_BALANCE } from "@/lib/sample-data";
 import { cn } from "@/lib/utils";
 
 type Tab = "holdings" | "transactions";
 
 export default function PortfolioPage() {
-  const { cash, holdings, transactions, hydrated } = usePortfolio();
+  const { cash, holdings, transactions } = usePortfolio();
   const [tab, setTab] = useState<Tab>("holdings");
 
-  const invested = holdings.reduce(
-    (sum, h) => sum + h.avgBuyPrice * h.qty,
-    0,
-  );
-  const currentValue = holdings.reduce(
-    (sum, h) => sum + h.currentPrice * h.qty,
-    0,
-  );
-  const pnl = currentValue - invested;
-  const pnlPct = invested > 0 ? (pnl / invested) * 100 : 0;
-  const total = currentValue + cash;
+  // Single source of truth: same engine as dashboard/sidebar/landing.
+  const invested = investedValue(holdings);
+  const currentValue = marketValue(holdings);
+  const { amount: pnl, pct: pnlPct } = unrealisedPnl(holdings);
+  const total = portfolioTotal(holdings, cash);
+  const overall = overallReturn(total, INITIAL_VIRTUAL_BALANCE);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -72,7 +75,7 @@ export default function PortfolioPage() {
             value: total,
             icon: Wallet,
             format: (n: number) => formatINR(n),
-            sub: "holdings + cash",
+            sub: `holdings + cash · ${formatPct(overall.pct)} overall`,
             subClass: "text-muted-foreground",
           },
           {
@@ -111,11 +114,7 @@ export default function PortfolioPage() {
                 </span>
               </div>
               <p className="mt-3 font-mono text-2xl font-semibold text-foreground tnum">
-                {hydrated ? (
-                  <AnimatedCount value={stat.value} format={stat.format} />
-                ) : (
-                  "—"
-                )}
+                <AnimatedCount value={stat.value} format={stat.format} />
               </p>
               <p className={cn("mt-1.5 font-mono text-xs tnum", stat.subClass)}>
                 {stat.sub}

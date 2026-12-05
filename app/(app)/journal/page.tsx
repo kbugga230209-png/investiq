@@ -59,8 +59,11 @@ export default function JournalPage() {
       <Reveal>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            <h1 className="flex flex-wrap items-center gap-3 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
               Investment journal
+              <span className="rounded-full border border-warning/30 bg-warning/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-warning">
+                Sample data
+              </span>
             </h1>
             <p className="mt-1.5 text-sm text-muted-foreground">
               Write the thesis behind every decision — then review what

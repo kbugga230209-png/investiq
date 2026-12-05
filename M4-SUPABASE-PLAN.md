@@ -128,3 +128,26 @@ specification for the RPC behaviour.
 - [ ] Order flow test: insufficient cash rejected; qty ≤ 0 rejected; ledger row created per balance change; wallet/holdings/ledger consistent after every RPC (same invariants as M6 unit tests)
 - [ ] Client bundle contains no service-role key; webhook rejects unsigned payloads
 - [ ] Sign-up → profile row → journal/progress persist across devices
+
+---
+
+## 9. Requirement mapping (iteration-2 audit)
+
+| Required migration area | Plan coverage | SQL object |
+|---|---|---|
+| Supabase authentication | P1 (§5), `handle_new_user` trigger | `auth.users` → `profiles` + `wallets` + `subscriptions` |
+| User profiles | §3 `profiles` | own-row CRUD RLS |
+| Learning progress | P1, §3 `lesson_progress` | own-row CRUD RLS |
+| Quiz attempts | P1, §3 `quiz_attempts` + `record_quiz_attempt` fn (server-side scoring against `quiz_answer_keys`) | INSERT + own SELECT |
+| Wallet | P2, §3 `wallets` — **no client write policies**; `place_order`/`reset_portfolio` only | `CHECK (cash_balance >= 0)` |
+| Immutable transaction ledger | §3 `transactions` + `ledger_append_only` trigger | UPDATE blocked; DELETE only via sanctioned reset GUC |
+| Orders and holdings | §3 `orders`/`holdings`; written inside `place_order` single transaction | atomic RPC |
+| Journal entries | P1, §3 `journal_entries` | own-row CRUD RLS |
+| Challenges | P1, §3 `user_challenges` (definitions stay in app code) | own-row CRUD RLS |
+| Subscription entitlements | P3, §3 `subscriptions` + `entitlements` — **webhook/service-role writes only** | SELECT own; no client writes |
+
+**Client-side balance updates are never trusted:** the browser only ever calls
+`place_order(symbol, side, qty)` — no amount, price, balance or payment status is
+accepted from the client (price is read from `market_snapshots` server-side).
+Current localStorage behaviour and its risks: §1 of this document; unit-test
+specification of the same rules: `lib/trading.test.ts` (34 tests).

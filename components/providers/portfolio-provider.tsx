@@ -30,6 +30,8 @@ interface PortfolioState {
   hydrated: boolean;
   buy: (symbol: string, name: string, qty: number, price: number, dayChangePct?: number) => TradeResult;
   sell: (symbol: string, qty: number, price: number) => TradeResult;
+  /** Credit a simulated reward (quiz/challenge) — always ledgered. */
+  reward: (amount: number, description: string) => TradeResult;
   reset: () => void;
 }
 
@@ -201,6 +203,32 @@ function sell(symbol: string, qty: number, price: number): TradeResult {
   return { ok: true, message: result.message };
 }
 
+function reward(amount: number, description: string): TradeResult {
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, message: "Invalid reward amount." };
+  }
+  const tx: Transaction = {
+    id: `tx-${Date.now()}`,
+    date: new Date().toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }),
+    type: "reward",
+    symbol: "—",
+    description,
+    amount,
+  };
+  state = {
+    cash: Math.round((state.cash + amount) * 100) / 100,
+    holdings: state.holdings,
+    transactions: [tx, ...state.transactions],
+  };
+  persist();
+  notify();
+  return { ok: true, message: `+₹${amount} virtual reward credited.` };
+}
+
 function reset(): void {
   state = initialState();
   hydrated = true;
@@ -239,6 +267,10 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     (symbol: string, qty: number, price: number) => sell(symbol, qty, price),
     [],
   );
+  const rewardCb = useCallback(
+    (amount: number, description: string) => reward(amount, description),
+    [],
+  );
   const resetCb = useCallback(() => reset(), []);
 
   const value = useMemo(
@@ -249,9 +281,10 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
       hydrated: snapshot.hydrated,
       buy: buyCb,
       sell: sellCb,
+      reward: rewardCb,
       reset: resetCb,
     }),
-    [snapshot, buyCb, sellCb, resetCb],
+    [snapshot, buyCb, sellCb, rewardCb, resetCb],
   );
 
   return (

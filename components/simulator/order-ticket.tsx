@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, AlertCircle, Wallet, ArrowLeftRight } from "lucide-react";
 import { usePortfolio } from "@/components/providers/portfolio-provider";
 import { useSound } from "@/components/providers/sound-provider";
@@ -18,7 +18,7 @@ interface OrderTicketProps {
  * with optional SFX. All currency is virtual.
  */
 export function OrderTicket({ stock }: OrderTicketProps) {
-  const { cash, holdings, buy, sell, hydrated } = usePortfolio();
+  const { cash, holdings, buy, sell } = usePortfolio();
   const { play } = useSound();
 
   const [side, setSide] = useState<"buy" | "sell">("buy");
@@ -32,11 +32,37 @@ export function OrderTicket({ stock }: OrderTicketProps) {
   const qtyNum = Number(qty);
   const validQty = Number.isInteger(qtyNum) && qtyNum > 0;
   const estimated = validQty ? qtyNum * stock.price : 0;
+  // Pre-submit checks (mirror lib/trading validation, surfaced before submitting)
+  const cashShort = side === "buy" && validQty && estimated > cash;
+  const notHeld = side === "sell" && validQty && qtyNum > held;
+  // Duplicate-submission guard: swallow rapid re-fires of the same submit.
+  const lastSubmitAt = useRef(0);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    const now = Date.now();
+    if (now - lastSubmitAt.current < 400) {
+      return; // swallow duplicate submit (double-click / double Enter)
+    }
+    lastSubmitAt.current = now;
     if (!validQty) {
       setResult({ ok: false, message: "Enter a whole number of shares." });
+      play("incorrect");
+      return;
+    }
+    if (side === "buy" && estimated > cash) {
+      setResult({
+        ok: false,
+        message: `Insufficient cash: need ${formatINR(estimated)}, have ${formatINR(cash)}.`,
+      });
+      play("incorrect");
+      return;
+    }
+    if (side === "sell" && qtyNum > held) {
+      setResult({
+        ok: false,
+        message: `You only hold ${held} share${held === 1 ? "" : "s"} of ${stock.symbol}.`,
+      });
       play("incorrect");
       return;
     }
@@ -176,23 +202,36 @@ export function OrderTicket({ stock }: OrderTicketProps) {
                 Available cash
               </span>
               <span className="font-mono text-foreground tnum">
-                {hydrated ? formatINR(cash) : "—"}
+                {formatINR(cash)}
               </span>
             </div>
             {side === "sell" && (
               <div className="flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Holding</span>
                 <span className="font-mono text-foreground tnum">
-                  {hydrated ? held : "—"} shares
+                  {held} shares
                 </span>
               </div>
             )}
           </div>
 
+          {/* Pre-submit validation */}
+          {cashShort && (
+            <p role="alert" className="text-xs font-medium text-negative">
+              Insufficient cash — need {formatINR(estimated)}, have{" "}
+              {formatINR(cash)}.
+            </p>
+          )}
+          {notHeld && (
+            <p role="alert" className="text-xs font-medium text-negative">
+              You only hold {held} share{held === 1 ? "" : "s"} of {stock.symbol}.
+            </p>
+          )}
+
           {/* Submit */}
           <button
             type="submit"
-            disabled={!hydrated || !validQty}
+            disabled={!validQty || cashShort || notHeld}
             className={cn(
               "flex h-11 w-full items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-50",
               side === "buy"

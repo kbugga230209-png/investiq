@@ -84,6 +84,21 @@ export function todayChange(holdings: PortfolioHolding[]): { amount: number; pct
   return { amount, pct };
 }
 
+/**
+ * Overall return since the account's initial virtual deposit
+ * (₹1,00,000 in the sample seed): (total value − deposit) / deposit.
+ * Includes realised gains, unrealised drift, dividends and rewards —
+ * i.e. everything the portfolio is worth relative to money "put in".
+ */
+export function overallReturn(
+  totalValue: number,
+  initialDeposit: number,
+): { amount: number; pct: number } {
+  const amount = r2(totalValue - initialDeposit);
+  const pct = initialDeposit > 0 ? r2((amount / initialDeposit) * 100) : 0;
+  return { amount, pct };
+}
+
 /* -------------------------------------------------------------------------- */
 /* Allocation (by sector + cash)                                               */
 /* -------------------------------------------------------------------------- */

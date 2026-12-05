@@ -1,4 +1,4 @@
-import type { Stock } from "@/lib/sample-data";
+import { SAMPLE_SNAPSHOT_UTC_MS, type Stock } from "@/lib/sample-data";
 import type { UTCTimestamp } from "lightweight-charts";
 import type { CandlePoint } from "@/components/simulator/stock-chart";
 
@@ -15,8 +15,8 @@ export function toCandles(stock: Stock): CandlePoint[] {
     const high = Math.max(open, close) + spread * 0.5;
     const low = Math.min(open, close) - spread * 0.5;
 
-    // Fixed session dates ending 3 Dec 2026 (weekdays only, sample data)
-    const end = Date.UTC(2026, 11, 3);
+    // Fixed session dates ending at the sample snapshot (weekdays only).
+    const end = SAMPLE_SNAPSHOT_UTC_MS;
     const dayMs = 86_400_000;
     let sessionsBack = closes.length - 1 - i;
     let d = end;

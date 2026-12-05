@@ -12,6 +12,7 @@ import {
   avgPriceAfterBuy,
   investedValue,
   marketValue,
+  overallReturn,
   portfolioTotal,
   replayLedger,
   todayChange,
@@ -208,6 +209,13 @@ describe("valuation", () => {
     // cash 1000 of total 3000 → 33.33%
     expect(slices.find((x) => x.name === "Cash")!.value).toBeCloseTo(33.33, 1);
   });
+
+  it("computes overall return vs the initial deposit", () => {
+    expect(overallReturn(103404.25, 100000)).toEqual({ amount: 3404.25, pct: 3.4 });
+    expect(overallReturn(100000, 100000)).toEqual({ amount: 0, pct: 0 });
+    expect(overallReturn(95000, 100000)).toEqual({ amount: -5000, pct: -5 });
+    expect(overallReturn(120000, 0)).toEqual({ amount: 120000, pct: 0 });
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -291,6 +299,8 @@ describe("sample seed identities (M2 regression — one consistent state)", () =
     expect(performanceStats.realisedPnl).toBe(649.25); // +539.50 +177.75 −68.00
     expect(performanceStats.totalTrades).toBe(9); // 6 buys + 3 sells
     expect(performanceStats.winRate).toBe(67); // 2 of 3 sells won
+    // overall return vs ₹1,00,000 deposit: (103404.25 − 100000) / 100000
+    expect(performanceStats.overallReturnPct).toBe(3.4);
   });
 
   it("seed holdings are all positive quantities at positive prices", () => {

@@ -10,15 +10,15 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { portfolioHistory } from "@/lib/sample-data";
+import { portfolioHistory, SAMPLE_SNAPSHOT_UTC_MS } from "@/lib/sample-data";
 import { usePortfolio } from "@/components/providers/portfolio-provider";
 import { portfolioTotal } from "@/lib/trading";
 import { formatINR } from "@/lib/format";
 
 const labels = (() => {
-  // Last 30 calendar days ending 3 Dec 2026 (fixed labels — sample data)
+  // Last 30 calendar days ending at the shared sample snapshot date
   const out: string[] = [];
-  const end = new Date(Date.UTC(2026, 11, 3));
+  const end = new Date(SAMPLE_SNAPSHOT_UTC_MS);
   for (let i = 29; i >= 0; i--) {
     const d = new Date(end);
     d.setUTCDate(end.getUTCDate() - i);

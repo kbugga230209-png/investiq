@@ -54,6 +54,8 @@ Status legend: ⬜ not provided · ✅ provided (date)
 | 5.4 | Razorpay plan IDs (monthly + yearly) created | future server-side env vars | ⬜ |
 | 5.5 | Webhook URL + secret configured | requires a server endpoint (does not exist yet) | ⬜ |
 | 5.6 | Support inbox live before Razorpay verification calls | 2.1 | ⬜ |
+| 5.7 | Business registration documents for Razorpay KYC (PAN, GSTIN/registration certificate, bank proof) — supply exactly what your entity type requires | Razorpay KYC flow; entity fields from §1 | ⬜ |
+| 5.8 | Confirm refund TATs drafted in `app/refund-policy/page.tsx` (2-day ack / 7-day decision / 5–10-day payout) or replace with your real commitments | currently marked "(draft)" pending counsel — §4.3 | ⬜ |
 
 ## 6. Optional-but-recommended
 
