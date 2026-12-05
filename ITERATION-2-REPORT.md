@@ -1,9 +1,11 @@
 # InvestIQ — Iteration 2 Report: Data Integrity & Product Completion
 
 **Date:** 4 Dec 2026 · **Prod:** https://investiq-sigma.vercel.app (deployed at `b7ef2c2`, verified)
-**Repo vs deployment:** the workspace repository has **no GitHub remote configured** (local git only,
-branch `master`) — see §7/Q1. The live deployment was built from the same working tree and
-re-verified after deploy (values, labels, dates, console, a11y all match the repo state).
+**Repo vs deployment:** the repository is now connected to GitHub —
+https://github.com/kbugga230209-png/investiq (branch `master`, default branch `master`).
+Remote HEAD verified equal to local HEAD `7ceb455`. The live deployment was built from the
+same working tree and re-verified after deploy (values, labels, dates, console, a11y all
+match the repo state).
 
 ---
 
@@ -24,7 +26,7 @@ re-verified after deploy (values, labels, dates, console, a11y all match the rep
 | B11 | **Three timestamp sources:** `SAMPLE_SNAPSHOT_DATE` string, `Date.UTC(2026,11,3)` in candles, another in equity-chart labels | `candles.ts`, `equity-chart.tsx` |
 | B12 | Future/misleading sample dates: challenge “Completed **4 Dec**” (after the 3 Dec snapshot), “Ends **28 Feb 2027**” | `sample-data.ts` |
 | B13 | Journal and Academy pages had **no explicit sample-data label** (challenges/portfolio did) | `journal/page.tsx`, `academy/page.tsx` |
-| B14 | No GitHub remote — “commit to GitHub” was not possible from this workspace as-is | `.git/config` |
+| B14 | No GitHub remote — “commit to GitHub” was not possible from this workspace as-is | `.git/config` — **resolved: remote added, `master` pushed and verified** |
 
 ## 2. Bugs fixed
 
@@ -40,7 +42,7 @@ re-verified after deploy (values, labels, dates, console, a11y all match the rep
 - **B11 →** single source `SAMPLE_SNAPSHOT_ISO` / `SAMPLE_SNAPSHOT_UTC_MS` / `SAMPLE_SNAPSHOT_DATE` in `lib/sample-data.ts`; candles and equity labels import it — no other `Date.UTC(2026…)` remains.
 - **B12 →** “Completed **2 Dec**”; both far deadlines now “**Ends 31 Dec 2026**”; repo-wide scan: **no 2027, no post-snapshot event dates**.
 - **B13 →** “**Sample curriculum**” pill on Academy, “**Sample data**” pill on Journal (challenges/portfolio/simulator/dashboard already had disclosures).
-- **B14 →** raised with you — see §7.
+- **B14 →** resolved: `origin` → `https://github.com/kbugga230209-png/investiq`; `master` pushed; remote HEAD = `7ceb455` = local HEAD; default branch `master`.
 
 ## 3. Tests passed
 
@@ -78,13 +80,11 @@ Fill-in source of truth: **`LAUNCH-CHECKLIST.md`** (nothing invented anywhere):
 
 ## 7. Exact next milestone
 
-> **Immediate:** connect this repository to GitHub (I need the repository URL + an auth method —
-> HTTPS token or SSH — since no remote/credentials exist in the workspace; all changes are
-> already committed locally as `b7ef2c2`).
+> ~~Immediate: connect this repository to GitHub~~ — **done** (`origin/master` = `7ceb455`).
 >
 > **Next engineering milestone: “P0+P1 — Identity”** — create the InvestIQ Supabase project,
 > apply `0001_init.sql`, wire real email auth, and persist profiles/progress/quiz/journal
 > server-side under RLS. This closes the largest honesty gap (everything is session-only) and is
 > the strict prerequisite for the server wallet (P2) and Razorpay webhooks (P3).
 
-**Sequence:** GitHub connect → P0/P1 Identity → P2 money engine → P3 Razorpay (after KYC/approval) → P4 market-data licensing.
+**Sequence:** ~~GitHub connect~~ ✓ → P0/P1 Identity → P2 money engine → P3 Razorpay (after KYC/approval) → P4 market-data licensing.
