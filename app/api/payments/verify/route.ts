@@ -74,6 +74,9 @@ export async function POST(req: Request): Promise<Response> {
         {},
         {
           now,
+          // Deterministic id: a retried verify for the same payment can never
+          // grant twice (same guard as webhook crash-retries).
+          eventId: `verify:${orderId}:${paymentId}`,
           installationId,
           order: { ...order, status: "created" },
           subscription: await db.getSubscription(installationId),

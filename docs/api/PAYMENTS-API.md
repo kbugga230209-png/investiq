@@ -38,7 +38,11 @@ Creates a server-priced payment order.
 
 `plan`: `plus` (default). `cycle`: `monthly` (default) | `annual`.
 **Any client-supplied amount is ignored** — prices come from the server list
-(`lib/server/pricing.ts`): Plus Monthly ₹299.00 (29,900 paise), Plus Annual
+(`lib/server/pricing.ts`). ⚠️ **Under review:** the list currently holds
+₹299.00/mo · ₹2,999.00/yr while the public pricing page advertises
+₹50/mo · ₹499/yr; values are unchanged pending approval (pinned by
+`lib/server/pricing.test.ts` — see `P2-REVIEW-FIXES.md` §Task 1). Current
+values: Plus Monthly ₹299.00 (29,900 paise), Plus Annual
 ₹2,999.00 (299,900 paise).
 
 **Responses**
@@ -127,8 +131,15 @@ the exact raw bytes; anything else is rejected before parsing.
 
 Handled events: `payment.captured|failed|refunded`, `invoice.paid|payment_failed`,
 `subscription.created|pending|activated|charged|paused|cancelled|completed|halted`.
-Idempotency is guaranteed by the `webhook_events` primary key (claim before
-any state change).
+
+**Idempotency & crash recovery** (`webhook_events` claim before any state
+change, state machine `processing → processed | failed`, 5-minute lease):
+already-processed or fresh-lease deliveries → `duplicate: true`, zero writes;
+failed / lease-expired rows are **re-claimed and retried**; the reducer is
+idempotent per event (`entitlements.sourceEvent === eventId` → no-op), so a
+retry after partial writes never double-grants or double-extends; concurrent
+deliveries elect exactly one processor. Full mechanism + failure-injection
+tests: `docs/architecture/P2-REVIEW-FIXES.md` §Task 2.
 
 ---
 

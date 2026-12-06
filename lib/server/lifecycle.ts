@@ -25,6 +25,9 @@ import type {
 
 export interface WebhookContext {
   now: Date;
+  /** Delivery id — persisted as entitlements.source_event; the idempotency
+   *  key that makes crash-retries safe (never applied twice). */
+  eventId: string;
   installationId: string;
   order: OrderRow | null;
   subscription: SubscriptionRow | null;
@@ -46,11 +49,12 @@ function plusDays(now: Date, days: number): string {
 }
 
 function revokedEntitlement(ctx: WebhookContext, sourceEvent: string): EntitlementRow {
+  void sourceEvent;
   return {
     installationId: ctx.installationId,
     plan: "free",
     validUntil: iso(ctx.now), // already past → inactive
-    sourceEvent,
+    sourceEvent: ctx.eventId, // idempotency key for crash-retries
     jti: randomUuid(), // rotation invalidates outstanding tokens
     updatedAt: iso(ctx.now),
   };
@@ -83,8 +87,11 @@ export function applyWebhookEvent(
     case "payment.captured": {
       if (!ctx.order) return null;
       const { order } = ctx;
+      // Idempotent per event: this exact delivery already granted → no-op.
+      const alreadyApplied = ctx.entitlement?.sourceEvent === ctx.eventId;
+      if (order.status === "paid" && alreadyApplied) return null;
       const patch: LifecyclePatch = { orderStatus: "paid" };
-      if (order.status !== "paid") {
+      if (!alreadyApplied) {
         const subscription = baseSubscription(ctx, order.razorpaySubscriptionId ?? `sub_${order.razorpayOrderId}`);
         patch.subscription = {
           ...subscription,
@@ -94,7 +101,7 @@ export function applyWebhookEvent(
           cancelAtPeriodEnd: false,
           updatedAt: iso(ctx.now),
         };
-        patch.entitlement = grantForOrder(ctx, order, eventType);
+        patch.entitlement = grantForOrder(ctx, order);
       }
       return patch;
     }
@@ -106,6 +113,9 @@ export function applyWebhookEvent(
 
     case "payment.refunded": {
       if (!ctx.order) return null;
+      if (ctx.entitlement?.sourceEvent === ctx.eventId && ctx.entitlement.plan === "free") {
+        return null; // this delivery already revoked (crash-retry no-op)
+      }
       const subscription = ctx.subscription
         ? { ...ctx.subscription, status: "cancelled" as const, updatedAt: iso(ctx.now) }
         : null;
@@ -120,6 +130,8 @@ export function applyWebhookEvent(
     case "subscription.charged": {
       const sub = ctx.subscription;
       if (!sub) return null;
+      // Crash-retry guard: this delivery already extended → never twice.
+      if (ctx.entitlement?.sourceEvent === ctx.eventId) return null;
       const from = Math.max(ctx.now.getTime(), sub.currentPeriodEnd ? Date.parse(sub.currentPeriodEnd) : 0);
       const end = new Date(from + validityFromSub(sub) * 86_400_000);
       return {
@@ -128,7 +140,7 @@ export function applyWebhookEvent(
           installationId: ctx.installationId,
           plan: "plus",
           validUntil: iso(end),
-          sourceEvent: eventType,
+          sourceEvent: ctx.eventId,
           jti: randomUuid(),
           updatedAt: iso(ctx.now),
         },
@@ -174,6 +186,9 @@ export function applyWebhookEvent(
     case "subscription.halted": {
       const sub = ctx.subscription;
       if (!sub) return null;
+      if (ctx.entitlement?.sourceEvent === ctx.eventId && ctx.entitlement.plan === "free") {
+        return null; // this delivery already revoked (crash-retry no-op)
+      }
       return {
         subscription: { ...sub, status: "expired", updatedAt: iso(ctx.now) },
         entitlement: revokedEntitlement(ctx, eventType),
@@ -195,13 +210,13 @@ function validityFromSub(sub: SubscriptionRow): number {
   return 30;
 }
 
-function grantForOrder(ctx: WebhookContext, order: OrderRow, sourceEvent: string): EntitlementRow {
+function grantForOrder(ctx: WebhookContext, order: OrderRow): EntitlementRow {
   const days = validityOf(order);
   return {
     installationId: ctx.installationId,
     plan: "plus",
     validUntil: plusDays(ctx.now, days),
-    sourceEvent,
+    sourceEvent: ctx.eventId, // idempotency key for crash-retries
     jti: randomUuid(),
     updatedAt: iso(ctx.now),
   };

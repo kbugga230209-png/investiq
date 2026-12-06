@@ -63,8 +63,25 @@ export interface EntitlementRow {
   updatedAt: string;
 }
 
+/**
+ * Claim outcomes:
+ *  - "claimed"   → this caller owns processing (fresh insert OR takeover of a
+ *                  failed / lease-expired row — crash recovery);
+ *  - "duplicate" → another delivery is processed or currently in-flight
+ *                  (fresh lease); must NOT be reprocessed.
+ */
+export type WebhookClaim = "claimed" | "duplicate";
+
+/** How long a 'processing' claim blocks redeliveries before it is retried. */
+export const WEBHOOK_LEASE_MS = 5 * 60_000;
+
 export interface PaymentsDb {
-  claimWebhookEvent(eventId: string, eventType: string, payload: unknown): Promise<boolean>;
+  claimWebhookEvent(
+    eventId: string,
+    eventType: string,
+    payload: unknown,
+    now?: Date,
+  ): Promise<WebhookClaim>;
   finishWebhookEvent(eventId: string, patch: { processed?: boolean; error?: string }): Promise<void>;
   upsertCustomer(installationId: string): Promise<void>;
   createOrder(order: OrderRow): Promise<void>;
@@ -80,23 +97,56 @@ export interface PaymentsDb {
 
 /* ------------------------------ in-memory -------------------------------- */
 
+export interface WebhookEventMemRow {
+  eventType: string;
+  status: "processing" | "processed" | "failed";
+  claimedAt: number;
+  processedAt?: string;
+  error?: string;
+}
+
 class MemoryPaymentsDb implements PaymentsDb {
-  events = new Map<string, { eventType: string; processed: boolean; error?: string }>();
+  events = new Map<string, WebhookEventMemRow>();
   customers = new Set<string>();
   orders = new Map<string, OrderRow>();
   subscriptions = new Map<string, SubscriptionRow>();
   entitlements = new Map<string, EntitlementRow>();
 
-  async claimWebhookEvent(eventId: string, eventType: string): Promise<boolean> {
-    if (this.events.has(eventId)) return false;
-    this.events.set(eventId, { eventType, processed: false });
-    return true;
+  async claimWebhookEvent(
+    eventId: string,
+    eventType: string,
+    _payload: unknown,
+    now: Date = new Date(),
+  ): Promise<WebhookClaim> {
+    const existing = this.events.get(eventId);
+    if (!existing) {
+      this.events.set(eventId, {
+        eventType,
+        status: "processing",
+        claimedAt: now.getTime(),
+      });
+      return "claimed";
+    }
+    const leaseFresh =
+      existing.status === "processing" && now.getTime() - existing.claimedAt < WEBHOOK_LEASE_MS;
+    if (existing.status === "processed" || leaseFresh) return "duplicate";
+    // Failed or lease-expired (crash between claim and finish) → take over.
+    existing.status = "processing";
+    existing.claimedAt = now.getTime();
+    existing.error = undefined;
+    return "claimed";
   }
   async finishWebhookEvent(eventId: string, patch: { processed?: boolean; error?: string }): Promise<void> {
     const row = this.events.get(eventId);
     if (!row) return;
-    if (patch.processed) row.processed = true;
-    if (patch.error !== undefined) row.error = patch.error;
+    if (patch.processed) {
+      row.status = "processed";
+      row.processedAt = new Date().toISOString();
+      row.error = undefined;
+    } else if (patch.error !== undefined) {
+      row.status = "failed";
+      row.error = patch.error;
+    }
   }
   async upsertCustomer(installationId: string): Promise<void> {
     this.customers.add(installationId);
@@ -150,6 +200,19 @@ export function resetPaymentsDbForTests(): void {
   supabaseSingleton = null;
 }
 
+/** Test helper: inspect a webhook claim row (memory backend). */
+export function _getWebhookEventForTests(
+  eventId: string,
+): WebhookEventMemRow | undefined {
+  return memorySingleton?.events.get(eventId);
+}
+
+/** Test helper: simulate the passage of time for a claim lease (crash recovery). */
+export function _backdateWebhookClaimForTests(eventId: string, msAgo: number): void {
+  const row = memorySingleton?.events.get(eventId);
+  if (row) row.claimedAt = Date.now() - msAgo;
+}
+
 /* -------------------------------- supabase ------------------------------- */
 
 let supabaseSingleton: SupabaseClient | null = null;
@@ -184,23 +247,54 @@ function mapOrder(r: Record<string, unknown>): OrderRow {
 class SupabasePaymentsDb implements PaymentsDb {
   constructor(private client: SupabaseClient) {}
 
-  async claimWebhookEvent(eventId: string, eventType: string, payload: unknown): Promise<boolean> {
+  async claimWebhookEvent(
+    eventId: string,
+    eventType: string,
+    payload: unknown,
+    now: Date = new Date(),
+  ): Promise<WebhookClaim> {
     const { error } = await this.client.from("webhook_events").insert({
       event_id: eventId,
       event_type: eventType,
       payload: payload as object,
+      status: "processing",
+      claimed_at: now.toISOString(),
     });
-    if (!error) return true;
-    if (error.code === "23505") return false; // unique violation = duplicate delivery
-    throw new Error(`webhook claim failed: ${error.message}`);
+    if (!error) return "claimed";
+    if (error.code !== "23505") throw new Error(`webhook claim failed: ${error.message}`);
+
+    // Row exists: decide duplicate vs. crash-recovery takeover.
+    const { data, error: readErr } = await this.client
+      .from("webhook_events")
+      .select("status, claimed_at")
+      .eq("event_id", eventId)
+      .maybeSingle();
+    if (readErr) throw new Error(`webhook claim read failed: ${readErr.message}`);
+    if (!data) return "duplicate"; // raced with a delete — acknowledge
+    const status = String((data as { status: string }).status);
+    const claimedAt = Date.parse(String((data as { claimed_at: string }).claimed_at));
+    const leaseFresh = status === "processing" && now.getTime() - claimedAt < WEBHOOK_LEASE_MS;
+    if (status === "processed" || leaseFresh) return "duplicate";
+
+    // Optimistic takeover: only succeeds if nobody else re-claimed meanwhile.
+    const { data: taken, error: updErr } = await this.client
+      .from("webhook_events")
+      .update({ status: "processing", claimed_at: now.toISOString(), error: null })
+      .eq("event_id", eventId)
+      .eq("status", status)
+      .eq("claimed_at", (data as { claimed_at: string }).claimed_at)
+      .select("event_id");
+    if (updErr) throw new Error(`webhook takeover failed: ${updErr.message}`);
+    return taken && taken.length > 0 ? "claimed" : "duplicate";
   }
   async finishWebhookEvent(eventId: string, patch: { processed?: boolean; error?: string }): Promise<void> {
     await this.client
       .from("webhook_events")
-      .update({
-        processed_at: patch.processed ? new Date().toISOString() : null,
-        error: patch.error ?? null,
-      })
+      .update(
+        patch.processed
+          ? { status: "processed", processed_at: new Date().toISOString(), error: null }
+          : { status: "failed", error: patch.error ?? "unknown" },
+      )
       .eq("event_id", eventId);
   }
   async upsertCustomer(installationId: string): Promise<void> {

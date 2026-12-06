@@ -94,14 +94,33 @@ create table if not exists entitlements (
 );
 
 -- ---------- webhook_events: idempotency ledger (PK = duplicate shield) ----------
+-- Claim lifecycle (crash recovery, see docs/architecture/P2-REVIEW-FIXES.md):
+--   processing (claimed_at = lease start) → processed | failed
+-- Redeliveries are 'duplicate' while processed or while a lease is fresh;
+-- 'failed' or lease-expired rows are re-claimable so a crash between claim
+-- and finish can never strand an event as unprocessed forever.
 create table if not exists webhook_events (
   event_id        text primary key,
   event_type      text not null,
   payload         jsonb not null,
+  status          text not null default 'processing'
+                    check (status in ('processing', 'processed', 'failed')),
+  claimed_at      timestamptz not null default now(),
   received_at     timestamptz not null default now(),
   processed_at    timestamptz,
   error           text
 );
+
+-- Additive guards (no-op when the table above was created with them; keeps
+-- the migration safe if an earlier partial apply lacked these columns).
+alter table webhook_events add column if not exists status text
+  default 'processing' check (status in ('processing', 'processed', 'failed'));
+alter table webhook_events add column if not exists claimed_at timestamptz default now();
+-- Backfill legacy rows (applied before claim states existed).
+update webhook_events
+   set status = case when processed_at is not null then 'processed' else 'failed' end,
+       claimed_at = coalesce(claimed_at, received_at, now())
+ where status is null;
 
 -- =====================================================================
 -- RLS: DENY BY DEFAULT. Zero policies for anon/authenticated on any
@@ -129,12 +148,12 @@ create or replace function validate_entitlement(
   p_token           text
 ) returns jsonb
 security definer
-set search_path = public
+set search_path = ''          -- fully pinned: no schema is searched implicitly
 as $$
 declare
-  v_row entitlements%rowtype;
+  v_row public.entitlements%rowtype;
 begin
-  select * into v_row from entitlements where installation_id = p_installation_id;
+  select * into v_row from public.entitlements where installation_id = p_installation_id;
   if not found then
     return jsonb_build_object('plan', 'free', 'valid', false);
   end if;
@@ -149,7 +168,8 @@ end;
 $$ language plpgsql;
 
 revoke execute on function validate_entitlement(uuid, text) from public, anon, authenticated;
-grant execute on function validate_entitlement(uuid, text) to service_role;
+-- Server-side roles only: never granted to anon/authenticated/public.
+grant execute on function validate_entitlement(uuid, text) to service_role, postgres;
 
 -- ---------- updated_at triggers (idempotent) ----------
 create or replace function set_updated_at() returns trigger as $$

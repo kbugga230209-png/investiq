@@ -87,7 +87,20 @@ old cached token: even signature-valid tokens fail step 5.
 | Client callback claims "payment succeeded" | Never read — verify endpoint re-derives signature; webhook is authoritative |
 | SQL policy bypass via anon key | RLS deny-by-default + revoked grants (see report audit) |
 
-## 7. Rotation plan (future)
+## 7. Idempotency & crash recovery
+
+| Vector | Mechanism |
+|---|---|
+| Duplicate webhook delivery | `webhook_events` PK claim before any state change → `duplicate: true`, zero writes |
+| Crash after claim, before finish | claim state machine (`processing → processed \| failed`, 5-min lease): failed / lease-expired rows are **re-claimed and retried** — never stuck |
+| Retry after partial writes | per-event guard: `entitlements.sourceEvent === eventId` → reducer **no-op** (no double grant / double extend) |
+| Concurrent deliveries | PK claim + optimistic takeover → exactly one processor |
+| Double verify (same order) | deterministic event id `verify:<orderId>:<paymentId>` + order already `paid` → same entitlement, no re-mint |
+| Self-grant | impossible: rows written only by server after signature validation |
+
+Proof: `lib/server/webhook-recovery.test.ts` (5 failure-injection scenarios).
+
+## 8. Rotation plan (future)
 
 `ENTITLEMENT_HMAC_SECRET` rotation: dual-verify window (accept `e1` with old
 and new secret, sign with new) implemented at P3 if needed; `jti` rotation

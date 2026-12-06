@@ -4,12 +4,17 @@
  * Pipeline: signature verify → parse → idempotency claim → resolve
  * installation/order → pure lifecycle reducer → persist → acknowledge.
  *
- * Idempotency: every delivery is claimed in `webhook_events` (primary key on
- * event_id) BEFORE any state change. Duplicate deliveries return 200
- * `duplicate: true` without reprocessing — duplicate webhooks are harmless.
- * Failures mark the claim with an error and return 500 so the sender may
- * retry (the failed claim is not re-claimable — retried events that already
- * claimed stay acknowledged; manual reconciliation uses the payload copy).
+ * Idempotency & crash recovery: every delivery is claimed in
+ * `webhook_events` (primary key on event_id, lease state machine) BEFORE any
+ * state change.
+ *   - processed / fresh-lease rows → 200 `duplicate: true`, zero writes;
+ *   - failed rows and lease-expired 'processing' rows (crash between claim
+ *     and finish) → RE-CLAIMED and retried safely; the reducer itself is
+ *     idempotent per event (entitlement.sourceEvent === eventId guard), so a
+ *     crash AFTER partial writes can never double-grant or double-extend;
+ *   - concurrent deliveries: the PK claim admits exactly one processor; the
+ *     loser is acknowledged as duplicate.
+ * Failures mark the row 'failed' and return 500 so the sender retries.
  */
 import { createPaymentsDb, type PaymentsDb, type OrderRow, type SubscriptionRow } from "@/lib/server/db";
 import { applyWebhookEvent, type WebhookContext } from "@/lib/server/lifecycle";
@@ -106,16 +111,18 @@ export async function processRazorpayWebhook(
   const eventId = deriveEventId(payload, rawBody);
   const db = createPaymentsDb();
 
-  let claimed: boolean;
+  let claim: "claimed" | "duplicate";
   try {
-    claimed = await db.claimWebhookEvent(eventId, eventType, payload);
+    claim = await db.claimWebhookEvent(eventId, eventType, payload);
   } catch {
     return { status: 500, body: { ok: false, error: "idempotency store unavailable" } };
   }
-  if (!claimed) {
-    // Duplicate delivery — acknowledge without touching state.
+  if (claim === "duplicate") {
+    // Already processed, or another delivery holds a fresh lease —
+    // acknowledge without touching state (no double grants possible).
     return { status: 200, body: { ok: true, duplicate: true, eventId } };
   }
+  // "claimed": fresh insert OR crash-recovery takeover (failed / expired lease).
 
   try {
     const order = await resolveOrder(db, payload);
@@ -124,6 +131,7 @@ export async function processRazorpayWebhook(
       const entitlement = await db.getEntitlement(resolved.installationId);
       const ctx: WebhookContext = {
         now: new Date(),
+        eventId,
         installationId: resolved.installationId,
         order,
         subscription: resolved.subscription,
