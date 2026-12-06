@@ -1,7 +1,13 @@
 # P2 Review Fixes — Findings & Sign-off Report
 
 Branch `arch/p2-payments` · review round after `db5b0d2` · **no deploy, no live
-order, no pricing change, no P3** — per the reviewer's instructions.
+order, no P3** — per the reviewer's instructions.
+
+> **RESOLUTION (post-review approval):** the user approved **P2 sign-off** and
+> **pricing alignment**. The server price list now serves the advertised
+> **₹50/mo (5,000p) · ₹499/yr (49,900p)** — `lib/server/pricing.ts` updated,
+> pinned-test asserts updated, docs reconciled. Task 1 below documents the
+> finding as it stood during the review.
 
 ---
 
@@ -33,17 +39,19 @@ and served to any caller.
 response and DB row derives `amountPaise`/`currency` from `PLANS` +
 `planPrice()`; `currency` is hard-pinned `"INR"`.
 
-**⚠ Finding — pricing mismatch (NOT changed, awaiting approval):**
+**⚠ Finding — pricing mismatch (found unchanged; RESOLVED after approval —
+server now aligned to ₹50/₹499):**
 
 | Source | Monthly | Annual |
 |---|---|---|
 | Public pricing page (P0-AUDIT.md §pricing) | **₹50** | **₹499** |
-| Server config `lib/server/pricing.ts` (current) | **₹299** (29,900p) | **₹2,999** (299,900p) |
+| Server config at review time | **₹299** (29,900p) | **₹2,999** (299,900p) |
+| Server config after approved fix | **₹50** (5,000p) | **₹499** (49,900p) |
 
-Per instruction, **no prices were changed**. `lib/server/pricing.test.ts` now
-**pins the current values** (29,900 / 299,900) so any future change is a
-deliberate, reviewed act — if you approve aligning to ₹50/₹499, update
-`pricing.ts` + those two asserts in one reviewed commit.
+During review **no prices were changed** (per instruction); after the user
+approved alignment, `lib/server/pricing.ts` now serves **5,000 / 49,900** and
+`lib/server/pricing.test.ts` pins those values so any future change is a
+deliberate, reviewed act.
 
 **New tests (`lib/server/pricing.test.ts`, 12):** pinned config; every
 plan×cycle → configured amount + INR + validity; unknown plan/cycle rejected;
@@ -138,9 +146,10 @@ edit that weakens this fails CI.
 | Deploy / live order / real payments / P3 | **none performed** |
 | Pricing change | **none** (pinned + flagged for approval) |
 
-## Awaiting your approval
+## Approvals received
 
-1. **Pricing alignment**: keep ₹299/₹2,999, or change server config to the
-   advertised **₹50/mo · ₹499/yr** (one-line `pricing.ts` + two test asserts)?
-2. **P2 sign-off** to proceed (P3 = Razorpay test-mode checkout UI is the
-   declared next stage — not started).
+1. **Pricing alignment → APPROVED & APPLIED**: server config changed to the
+   advertised **₹50/mo · ₹499/yr** (5,000p / 49,900p); tests + docs updated.
+2. **P2 sign-off → APPROVED.** P3 (Razorpay test-mode checkout UI) is the
+   declared next stage and has **not** been started — awaiting the explicit
+   go-ahead.

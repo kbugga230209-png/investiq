@@ -44,7 +44,7 @@ async function seedOrder(): Promise<void> {
   await db.createOrder({
     razorpayOrderId: ORDER,
     installationId: INSTALL,
-    amountPaise: 29900,
+    amountPaise: 5000,
     currency: "INR",
     plan: "plus",
     cycle: "monthly",

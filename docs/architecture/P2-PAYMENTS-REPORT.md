@@ -129,7 +129,7 @@ blocker, §7); ephemeral dev secrets exist only outside production.
 | TypeScript | **0 errors** |
 | Vitest | **97/97** — 66 P1 (unchanged) + **31 new P2** |
 | Production build | **OK — 21 pages + 4 dynamic API routes** |
-| API smoke (live dev) | order 401/200 (₹29,900 server-priced, `mock:true`) · entitlements 200 free · forged verify 404/401 · unsigned webhook **401** |
+| API smoke (live dev) | order 401/200 (₹29,900 server-priced at the time — since aligned to ₹50 per review approval, `P2-REVIEW-FIXES.md` §Task 1; `mock:true`) · entitlements 200 free · forged verify 404/401 · unsigned webhook **401** |
 | Browser QA | screenshots 18 routes **None 🎉** · axe **18/18 🎉** · dup-guard OK · p1-check **12/12** · multitab **8/8** · degraded **6/6** · SSR totals ₹1,03,404/₹43,589 intact |
 
 **New coverage vs. required list**

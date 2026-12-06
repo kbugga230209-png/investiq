@@ -1,11 +1,11 @@
 /**
  * Pricing tests (P2 review task 1).
  *
- * FINDING (do NOT change without approval): the server price list currently
- * holds ₹299.00/mo (29,900 paise) and ₹2,999.00/yr (299,900 paise) — a P2
- * placeholder that CONTRADICTS the public pricing page (₹50/mo · ₹499/yr,
- * see docs/architecture/P0-AUDIT.md §pricing). These tests PIN the current
- * values so any change is a deliberate, reviewed act.
+ * History: the P2 build shipped a ₹299/₹2,999 placeholder that contradicted
+ * the public pricing page (₹50/mo · ₹499/yr, P0-AUDIT §pricing). The review
+ * found it, the user APPROVED alignment, and the config now serves
+ * 5,000p/mo · 49,900p/yr. These tests PIN those values so any future change
+ * is a deliberate, reviewed act.
  *
  * They also prove: every plan×cycle always produces its server-configured
  * amount and currency, and arbitrary client-supplied amounts are ignored.
@@ -43,10 +43,10 @@ async function orderAs(installation: string, body: unknown) {
 
 describe("server-side pricing configuration", () => {
   it("pins the CURRENT configured amounts (changing them requires approval)", () => {
-    // ← Review finding: intended public pricing is ₹50/mo · ₹499/yr.
-    //   These asserts freeze today's values; update ONLY with sign-off.
-    expect(PLANS.plus.monthly.amountPaise).toBe(29900); // ₹299.00
-    expect(PLANS.plus.annual.amountPaise).toBe(299900); // ₹2,999.00
+    // Aligned to the public pricing page per user approval (P2 review).
+    // Update ONLY with a new sign-off.
+    expect(PLANS.plus.monthly.amountPaise).toBe(5000); // ₹50.00
+    expect(PLANS.plus.annual.amountPaise).toBe(49900); // ₹499.00
     expect(PLANS.plus.monthly.currency).toBe("INR");
     expect(PLANS.plus.annual.currency).toBe("INR");
     expect(PLANS.plus.monthly.validityDays).toBe(30);

@@ -38,12 +38,11 @@ Creates a server-priced payment order.
 
 `plan`: `plus` (default). `cycle`: `monthly` (default) | `annual`.
 **Any client-supplied amount is ignored** — prices come from the server list
-(`lib/server/pricing.ts`). ⚠️ **Under review:** the list currently holds
-₹299.00/mo · ₹2,999.00/yr while the public pricing page advertises
-₹50/mo · ₹499/yr; values are unchanged pending approval (pinned by
-`lib/server/pricing.test.ts` — see `P2-REVIEW-FIXES.md` §Task 1). Current
-values: Plus Monthly ₹299.00 (29,900 paise), Plus Annual
-₹2,999.00 (299,900 paise).
+(`lib/server/pricing.ts`): **Plus Monthly ₹50.00 (5,000 paise), Plus Annual
+₹499.00 (49,900 paise)** — aligned to the public pricing page per the P2
+review approval (history: the P2 build originally shipped a ₹299/₹2,999
+placeholder; see `P2-REVIEW-FIXES.md` §Task 1). Values are pinned by
+`lib/server/pricing.test.ts`.
 
 **Responses**
 
@@ -51,7 +50,7 @@ values: Plus Monthly ₹299.00 (29,900 paise), Plus Annual
   ```json
   {
     "orderId": "order_mock_c9fa…",
-    "amountPaise": 29900,
+    "amountPaise": 5000,
     "currency": "INR",
     "plan": "plus",
     "cycle": "monthly",

@@ -65,7 +65,7 @@ describe("POST /api/payments/order", () => {
       plan_tier: "enterprise",
     });
     expect(status).toBe(200);
-    expect(json.amountPaise).toBe(29900);
+    expect(json.amountPaise).toBe(5000);
     expect(json.currency).toBe("INR");
     expect(String(json.orderId)).toMatch(/^order_/);
     expect(json.mock).toBe(true);
