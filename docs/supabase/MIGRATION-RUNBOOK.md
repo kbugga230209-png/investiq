@@ -381,14 +381,17 @@ select t.relname  as table_name,
 Syntactic idempotency (§7) means a re-run will not *error* — it does **not**
 mean every partial state converges to the target schema. The following
 require **targeted corrective SQL** (a future `0004` or a reviewed manual
-statement), because neither migration contains a statement that fixes them:
+statement), because neither migration contains a statement that fixes them.
+Each row names the **exact object** to be corrected and the **intended
+replacement**; every such correction — including any `DROP` — is exceptional
+and requires the explicit-approval protocol in §8.5 before execution:
 
 | # | Unrepairable-by-rerun state | Detected by | Targeted corrective |
 |---|---|---|---|
-| **A** | `account_id` column exists **without** its FK (0003’s `ADD COLUMN IF NOT EXISTS … REFERENCES` skips entirely when the column pre-exists) | §4 `account_columns` = `t` **and** `fk_to_auth_users` = `f`; FK detail listing missing rows | `ALTER TABLE public.<table> ADD CONSTRAINT <table>_account_id_fkey FOREIGN KEY (account_id) REFERENCES auth.users (id) ON DELETE SET NULL;` (one per affected table) |
-| **B** | Unexpected client policy on any of the five payment tables (0002 contains **no** `DROP POLICY`) | §3 `no_payment_policies` = `f`; policy diagnostic lists it | `DROP POLICY <name> ON public.<table>;` after reviewing how it appeared |
-| **C** | An enum pre-exists with **wrong labels** (0002’s `DO` block skips on `duplicate_object`) | Deep check: compare `pg_enum` labels for `plan_tier` / `subscription_status` / `payment_status` against the file | `DROP TYPE` + recreate with correct labels — **only** after confirming no table depends on it; pre-check confirmed all three absent, so this is a contingency |
-| **D** | An index exists on the **wrong column** under an expected name (`IF NOT EXISTS` will not replace it) | §4 `account_indexes` = `f` while index detail shows a differently-columned index | `DROP INDEX public.<name>;` then re-run the `CREATE INDEX` line (or paste it alone) |
+| **A** | `account_id` column exists **without** its FK (0003’s `ADD COLUMN IF NOT EXISTS … REFERENCES` skips entirely when the column pre-exists) | §4 `account_columns` = `t` **and** `fk_to_auth_users` = `f`; FK detail listing names the affected table(s) | **Exact object:** the `public.<table>` row(s) named by the FK detail listing where the FK is absent. **Intended replacement:** FK constraint `<table>_account_id_fkey` on `public.<table> (account_id)` → `auth.users (id) ON DELETE SET NULL` — the constraint 0003 would have created. Additive: `ALTER TABLE public.<table> ADD CONSTRAINT <table>_account_id_fkey FOREIGN KEY (account_id) REFERENCES auth.users (id) ON DELETE SET NULL;` (one per affected table) |
+| **B** | Unexpected client policy on any of the five payment tables (0002 contains **no** `DROP POLICY`) | §3 `no_payment_policies` = `f`; policy diagnostic names it | **Exact object:** the single policy `public.<policyname>` on `public.<table>`, with its `cmd`/`qual` recorded from the policy diagnostic before any change. **Intended replacement:** none — target state is **zero policies** (deny-all); remove only that identified policy: `DROP POLICY <policyname> ON public.<table>;` after reviewing how it appeared. Destructive → §8.5 approval required |
+| **C** | An enum pre-exists with **wrong labels** (0002’s `DO` block skips on `duplicate_object`) | Deep check: compare `pg_enum` labels for `plan_tier` / `subscription_status` / `payment_status` against the file | **Exact object:** the specific type `public.plan_tier` / `public.subscription_status` / `public.payment_status` whose `pg_enum` labels differ from 0002’s definition (record both label sets first). **Intended replacement:** the same type name carrying 0002’s exact label list — only after confirming no table/column depends on it. Destructive `DROP TYPE` + recreate → §8.5 approval required; pre-check confirmed all three absent, so this is a contingency |
+| **D** | An index exists on the **wrong column** under an expected name (`IF NOT EXISTS` will not replace it) | §4 `account_indexes` = `f` while index detail shows a differently-columned index | **Exact object:** the index `public.<index_name>` on `public.<table>` named by the index detail listing as keying a column other than `account_id`. **Intended replacement:** single-key index `idx_<table>_account` on `public.<table> (account_id)` (0003’s definition). Destructive: `DROP INDEX public.<index_name>;` then the `CREATE INDEX` line → §8.5 approval required |
 
 Everything else — missing tables, missing enums, missing columns **with**
 their FK, missing indexes, missing triggers, disabled RLS, re-opened
@@ -484,8 +487,29 @@ the CLI would see zero recorded migrations.
 - **Backup:** fresh project, zero rows, additive-only DDL → no
   pre-migration backup is required; Supabase free-tier daily backups exist
   but restore is unnecessary for this state and would discard any
-  post-apply work. Recovery is **forward corrective SQL only** (§6), never
-  a restore, never a DROP.
+  post-apply work.
+- **Recovery boundaries — normal vs exceptional (reconciled with §6.2):**
+  1. **Normal execution and reruns are non-destructive.** They consist
+     only of re-pasting the unchanged, already-reviewed migration files
+     per §2 — no destructive operation may be added to or improvised
+     within a normal run or a blind rerun.
+  2. **Targeted corrections are the §6.2 cases only**, and only after
+     read-only diagnostics establish the exact incorrect object (schema,
+     name, type, ownership), how it appeared, and the intended
+     replacement — the per-row object/replacement identification in
+     §6.2.
+  3. **Any targeted destructive correction** — e.g. `DROP POLICY`,
+     `DROP INDEX`, `DROP TYPE` — **requires explicit user approval before
+     execution**, drafted as a reviewed statement (§6.3 step 6); never
+     improvised mid-recovery.
+  4. **Never routine:** broad `DROP` statements (e.g. `DROP TABLE`,
+     schema-wide drops) and database restoration are never used as
+     routine recovery; restore is excluded because it would discard
+     post-apply work.
+  5. **The distinction stays sharp:** normal reruns = forward,
+     non-destructive re-execution of the approved files; §6.2
+     corrections = exceptional, object-specific, explicitly approved SQL
+     only.
 
 ---
 
