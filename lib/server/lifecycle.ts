@@ -29,6 +29,8 @@ export interface WebhookContext {
    *  key that makes crash-retries safe (never applied twice). */
   eventId: string;
   installationId: string;
+  /** Authenticated account bound to this order/subscription (P2.5). */
+  accountId?: string | null;
   order: OrderRow | null;
   subscription: SubscriptionRow | null;
   entitlement: EntitlementRow | null;
@@ -52,6 +54,7 @@ function revokedEntitlement(ctx: WebhookContext, sourceEvent: string): Entitleme
   void sourceEvent;
   return {
     installationId: ctx.installationId,
+    accountId: ctx.accountId ?? null,
     plan: "free",
     validUntil: iso(ctx.now), // already past → inactive
     sourceEvent: ctx.eventId, // idempotency key for crash-retries
@@ -64,6 +67,7 @@ function baseSubscription(ctx: WebhookContext, razorpaySubscriptionId: string): 
   return (
     ctx.subscription ?? {
       installationId: ctx.installationId,
+      accountId: ctx.accountId ?? null,
       razorpaySubscriptionId,
       plan: "plus",
       status: "created",
@@ -135,9 +139,16 @@ export function applyWebhookEvent(
       const from = Math.max(ctx.now.getTime(), sub.currentPeriodEnd ? Date.parse(sub.currentPeriodEnd) : 0);
       const end = new Date(from + validityFromSub(sub) * 86_400_000);
       return {
-        subscription: { ...sub, status: "active", currentPeriodEnd: iso(end), updatedAt: iso(ctx.now) },
+        subscription: {
+          ...sub,
+          accountId: sub.accountId ?? ctx.accountId ?? null,
+          status: "active",
+          currentPeriodEnd: iso(end),
+          updatedAt: iso(ctx.now),
+        },
         entitlement: {
           installationId: ctx.installationId,
+          accountId: ctx.accountId ?? null,
           plan: "plus",
           validUntil: iso(end),
           sourceEvent: ctx.eventId,
@@ -214,6 +225,7 @@ function grantForOrder(ctx: WebhookContext, order: OrderRow): EntitlementRow {
   const days = validityOf(order);
   return {
     installationId: ctx.installationId,
+    accountId: ctx.accountId ?? null,
     plan: "plus",
     validUntil: plusDays(ctx.now, days),
     sourceEvent: ctx.eventId, // idempotency key for crash-retries

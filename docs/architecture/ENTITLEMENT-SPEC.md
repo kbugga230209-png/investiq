@@ -105,3 +105,34 @@ Proof: `lib/server/webhook-recovery.test.ts` (5 failure-injection scenarios).
 `ENTITLEMENT_HMAC_SECRET` rotation: dual-verify window (accept `e1` with old
 and new secret, sign with new) implemented at P3 if needed; `jti` rotation
 already provides immediate revocation without secret rotation.
+
+## 9. Account-bound tokens (P2.5 — version `e2`)
+
+P2.5 adds an authenticated-account dimension while keeping every P2 rule intact.
+
+| Aspect | v1 `e1.` (unchanged) | v2 `e2.` (new) |
+|---|---|---|
+| When minted | No signed-in session (anonymous device flows) | Session present → `sub` claim = account id |
+| Claims | `installationId, plan, iat, exp, jti` | same + `sub` |
+| Signature | `HMAC-SHA256(secret, "<version>.<payload>")` — version is **inside** the MAC input | identical construction |
+| Verification | accepted | accepted; `expect.sub` present → token MUST be v2 with matching `sub` (`wrong-account` otherwise) |
+
+Rules:
+
+- **Accept both, never confuse them.** `verifyEntitlementToken` accepts `e1`
+  and `e2`. An account expectation (`expect.sub`) can only be satisfied by a
+  v2 token whose `sub` matches — a legacy v1 token fails with `wrong-account`.
+  The anonymous device path never passes `sub`, so v1 tokens keep working.
+- **Wrong-account rejection** (`reason: "wrong-account"`) is checked before
+  installation matching, so a token minted for account A can never satisfy
+  account B's check even if the attacker also controls the installation id.
+- **Expiry/tamper semantics are unchanged** (sections 4–6): constant-time MAC
+  compare, `exp` checked, payload structurally validated, `plan === "plus"`.
+- **Serving revocation:** routes re-derive entitlement rows on every read;
+  a revoked/cancelled subscription stops the route from handing out any token
+  (previously minted tokens simply stop being served — same as P2 device revocation).
+- **Self-check:** mint → verify round-trip with the same expectations runs
+  before any token is returned by `/api/payments/verify` and `/api/entitlements`.
+
+Tests: `lib/server/account-flow.test.ts` (forged/expired/tampered/wrong-sub/v1-vs-v2),
+`lib/server/auth.test.ts` (session forgery), plus the full pre-existing suite.

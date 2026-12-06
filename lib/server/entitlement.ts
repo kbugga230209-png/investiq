@@ -15,10 +15,15 @@
 import { hmacSha256Hex, timingSafeEqualHex } from "@/lib/server/crypto";
 import { entitlementSecret } from "@/lib/server/config";
 
+/** v1: installation-bound (legacy, pre-account). */
 export const TOKEN_VERSION = "e1";
+/** v2: account-bound — `sub` = authenticated account id (P2.5). */
+export const TOKEN_VERSION_V2 = "e2";
 
 export interface EntitlementClaims {
   installationId: string;
+  /** Authenticated account (P2.5) — present on e2 tokens. */
+  sub?: string;
   plan: "plus";
   /** issued-at (unix seconds) */
   iat: number;
@@ -33,7 +38,8 @@ export type VerifyFailure =
   | "malformed"
   | "bad-signature"
   | "expired"
-  | "wrong-installation";
+  | "wrong-installation"
+  | "wrong-account";
 
 export type VerifyResult =
   | { ok: true; claims: EntitlementClaims }
@@ -47,43 +53,56 @@ function b64urlDecode(s: string): string {
   return Buffer.from(s, "base64url").toString("utf8");
 }
 
-function signPayload(payloadB64: string, secret: string): string {
-  return hmacSha256Hex(secret, `${TOKEN_VERSION}.${payloadB64}`);
+function signPayload(payloadB64: string, secret: string, version: string): string {
+  return hmacSha256Hex(secret, `${version}.${payloadB64}`);
 }
 
-/** Mints a signed entitlement token. Returns null when no secret is available. */
+/**
+ * Mints a signed entitlement token. Returns null when no secret is available.
+ * With `sub` (authenticated account) → v2 `e2.` account-bound token;
+ * without → v1 `e1.` installation-bound (legacy flows).
+ */
 export function mintEntitlementToken(
-  claims: { installationId: string; exp: number; jti: string; iat?: number },
+  claims: { installationId: string; sub?: string; exp: number; jti: string; iat?: number },
   secretOverride?: string,
 ): string | null {
   const secret = secretOverride ?? entitlementSecret();
   if (!secret) return null;
   const full: EntitlementClaims = {
     installationId: claims.installationId,
+    ...(claims.sub ? { sub: claims.sub } : {}),
     plan: "plus",
     iat: claims.iat ?? Math.floor(Date.now() / 1000),
     exp: claims.exp,
     jti: claims.jti,
   };
+  const version = claims.sub ? TOKEN_VERSION_V2 : TOKEN_VERSION;
   const payloadB64 = b64urlEncode(JSON.stringify(full));
-  return `${TOKEN_VERSION}.${payloadB64}.${signPayload(payloadB64, secret)}`;
+  return `${version}.${payloadB64}.${signPayload(payloadB64, secret, version)}`;
 }
 
-/** Verifies structure, signature, expiry and installation binding. */
+/**
+ * Verifies structure, signature, expiry, installation binding and (v2)
+ * account binding. Accepts both `e1` (legacy installation-bound) and `e2`
+ * (account-bound) tokens; an account expectation REQUIRES a v2 token with a
+ * matching `sub` — a legacy token can never satisfy an account check.
+ */
 export function verifyEntitlementToken(
   token: unknown,
-  expect: { installationId?: string; now?: number; secretOverride?: string },
+  expect: { installationId?: string; sub?: string; now?: number; secretOverride?: string },
 ): VerifyResult {
   const secret = expect.secretOverride ?? entitlementSecret();
   if (!secret) return { ok: false, reason: "not-configured" };
   if (typeof token !== "string") return { ok: false, reason: "malformed" };
 
   const parts = token.split(".");
-  if (parts.length !== 3 || parts[0] !== TOKEN_VERSION) return { ok: false, reason: "malformed" };
-  const [, payloadB64, sig] = parts;
-  if (!payloadB64 || !sig) return { ok: false, reason: "malformed" };
+  if (parts.length !== 3) return { ok: false, reason: "malformed" };
+  const [version, payloadB64, sig] = parts;
+  if ((version !== TOKEN_VERSION && version !== TOKEN_VERSION_V2) || !payloadB64 || !sig) {
+    return { ok: false, reason: "malformed" };
+  }
 
-  const expected = signPayload(payloadB64, secret);
+  const expected = signPayload(payloadB64, secret, version);
   if (!timingSafeEqualHex(sig, expected)) return { ok: false, reason: "bad-signature" };
 
   let claims: EntitlementClaims;
@@ -101,9 +120,18 @@ export function verifyEntitlementToken(
   ) {
     return { ok: false, reason: "malformed" };
   }
+  if (version === TOKEN_VERSION_V2 && typeof claims.sub !== "string") {
+    return { ok: false, reason: "malformed" };
+  }
 
   const now = expect.now ?? Math.floor(Date.now() / 1000);
   if (claims.exp <= now) return { ok: false, reason: "expired" };
+  if (expect.sub) {
+    // Account expectation: only a v2 token bound to THIS account passes.
+    if (typeof claims.sub !== "string" || claims.sub !== expect.sub) {
+      return { ok: false, reason: "wrong-account" };
+    }
+  }
   if (expect.installationId && claims.installationId !== expect.installationId) {
     return { ok: false, reason: "wrong-installation" };
   }

@@ -15,6 +15,12 @@
 import * as React from "react";
 import { getInstallationId } from "@/lib/persistence";
 
+export interface AuthAccountInfo {
+  id: string;
+  email: string;
+  emailVerified: boolean;
+}
+
 export type PaymentPhase =
   | "idle"
   | "creating"
@@ -58,6 +64,10 @@ export interface CheckoutResult {
 interface EntitlementContextValue {
   loading: boolean;
   available: boolean;
+  /** Authenticated account (P2.5) — null when signed out. */
+  account: AuthAccountInfo | null;
+  refreshSession: () => Promise<void>;
+  logout: () => Promise<void>;
   entitlement: EntitlementSnapshot;
   /** True when the initial load found an active Plus entitlement. */
   restored: boolean;
@@ -108,6 +118,7 @@ export function EntitlementProvider({ children }: { children: React.ReactNode })
   const [restored, setRestored] = React.useState(false);
   const [paymentPhase, setPaymentPhase] = React.useState<PaymentPhase>("idle");
   const [paymentError, setPaymentError] = React.useState<string | null>(null);
+  const [account, setAccount] = React.useState<AuthAccountInfo | null>(null);
   const initialLoadDone = React.useRef(false);
 
   const refresh = React.useCallback(async () => {
@@ -139,11 +150,35 @@ export function EntitlementProvider({ children }: { children: React.ReactNode })
     }
   }, []);
 
+  const refreshSession = React.useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/session", { cache: "no-store" });
+      const body = (await res.json()) as { account: AuthAccountInfo | null };
+      setAccount(body.account ?? null);
+    } catch {
+      setAccount(null);
+    }
+  }, []);
+
+  const logout = React.useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+    } catch {
+      // cookie clear may have failed — drop local state regardless
+    }
+    setAccount(null);
+    // Entitlements re-resolve to this device's (anonymous) scope. Local
+    // IndexedDB data is NEVER touched by logout (P1 local-first rule).
+    await refresh();
+  }, [refresh]);
+
   React.useEffect(() => {
-    // Initial entitlement fetch on mount. setState runs only after the
-    // network `await` — never synchronously inside the effect body.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void refresh();
+    // Initial session + entitlement fetch on mount (async — setState runs
+    // only after the network `await`, never synchronously in the effect).
+    void (async () => {
+      await refreshSession();
+      await refresh();
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -185,6 +220,9 @@ export function EntitlementProvider({ children }: { children: React.ReactNode })
     () => ({
       loading,
       available,
+      account,
+      refreshSession,
+      logout,
       entitlement,
       restored,
       paymentPhase,
@@ -199,6 +237,9 @@ export function EntitlementProvider({ children }: { children: React.ReactNode })
     [
       loading,
       available,
+      account,
+      refreshSession,
+      logout,
       entitlement,
       restored,
       paymentPhase,

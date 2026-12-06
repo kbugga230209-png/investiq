@@ -66,24 +66,28 @@ async function resolveInstallation(
   db: PaymentsDb,
   payload: Record<string, unknown>,
   order: OrderRow | null,
-): Promise<{ installationId: string; subscription: SubscriptionRow | null } | null> {
+): Promise<{
+  installationId: string;
+  accountId: string | null;
+  subscription: SubscriptionRow | null;
+} | null> {
   if (order) {
     const sub = await db.getSubscription(order.installationId);
-    return { installationId: order.installationId, subscription: sub };
+    return { installationId: order.installationId, accountId: order.accountId ?? null, subscription: sub };
   }
   const subEntity = entityObj(payload, "payload", "subscription", "entity");
   const rzpSubId = subEntity?.id as string | undefined;
   if (rzpSubId) {
     const sub = await db.getSubscriptionByRzpId(rzpSubId);
     if (sub) {
-      return { installationId: sub.installationId, subscription: sub };
+      return { installationId: sub.installationId, accountId: sub.accountId ?? null, subscription: sub };
     }
   }
   const invoice = entityObj(payload, "payload", "invoice", "entity");
   const invoiceSubId = invoice?.subscription_id as string | undefined;
   if (invoiceSubId) {
     const sub = await db.getSubscriptionByRzpId(invoiceSubId);
-    if (sub) return { installationId: sub.installationId, subscription: sub };
+    if (sub) return { installationId: sub.installationId, accountId: sub.accountId ?? null, subscription: sub };
   }
   return null;
 }
@@ -133,6 +137,7 @@ export async function processRazorpayWebhook(
         now: new Date(),
         eventId,
         installationId: resolved.installationId,
+        accountId: resolved.accountId,
         order,
         subscription: resolved.subscription,
         entitlement,

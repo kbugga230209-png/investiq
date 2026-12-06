@@ -13,6 +13,7 @@ import { readInstallationId } from "@/lib/server/identity";
 import { planPrice } from "@/lib/server/pricing";
 import { rateLimit } from "@/lib/server/rate-limit";
 import { createRazorpayOrder } from "@/lib/server/razorpay";
+import { resolvePaymentScope } from "@/lib/server/scope";
 
 function json(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {
@@ -51,7 +52,17 @@ export async function POST(req: Request): Promise<Response> {
     }
 
     const db = createPaymentsDb();
-    await db.upsertCustomer(installationId);
+    // Account principal (optional, P2.5): verified session only — the client
+    // can never supply its own account id. Conflict = installation already
+    // linked to a different account → refuse instead of claiming.
+    const scope = await resolvePaymentScope(req, db);
+    if (!scope) {
+      return json(401, { error: "missing x-investiq-installation header" });
+    }
+    if (scope.link === "conflict") {
+      return json(409, { error: "installation is linked to a different account" });
+    }
+    await db.upsertCustomer(scope.installationId, scope.accountId);
 
     const order = await createRazorpayOrder({
       amountPaise: price.amountPaise,
@@ -62,7 +73,8 @@ export async function POST(req: Request): Promise<Response> {
     const now = new Date().toISOString();
     await db.createOrder({
       razorpayOrderId: order.id,
-      installationId,
+      installationId: scope.installationId,
+      accountId: scope.accountId,
       amountPaise: order.amount,
       currency: order.currency,
       plan: price.plan,

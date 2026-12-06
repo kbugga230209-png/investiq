@@ -31,6 +31,7 @@ import { persistLifecyclePatch } from "@/lib/server/persist";
 import { rateLimit } from "@/lib/server/rate-limit";
 import { randomId } from "@/lib/server/crypto";
 import { signCheckout } from "@/lib/server/razorpay";
+import { ownsOrder, resolvePaymentScope } from "@/lib/server/scope";
 
 function json(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {
@@ -71,10 +72,17 @@ export async function POST(req: Request): Promise<Response> {
     }
 
     const db = createPaymentsDb();
+    const scope = await resolvePaymentScope(req, db);
+    if (!scope) {
+      return json(401, { error: "missing x-investiq-installation header" });
+    }
+    if (scope.link === "conflict") {
+      return json(409, { error: "installation is linked to a different account" });
+    }
     const order = await db.getOrderByRzpId(orderId);
     if (!order) return json(404, { error: "unknown order" });
-    if (order.installationId !== installationId) {
-      return json(403, { error: "order does not belong to this installation" });
+    if (!ownsOrder(order, scope)) {
+      return json(403, { error: "order does not belong to this account" });
     }
     if (!orderId.startsWith("order_mock_")) {
       // A real Razorpay order must be completed inside genuine Razorpay Checkout.
@@ -106,11 +114,16 @@ export async function POST(req: Request): Promise<Response> {
         {},
         {
           now,
-          eventId: `testfail:${orderId}`,
-          installationId,
+            eventId: `testfail:${orderId}`,
+          installationId: scope.installationId,
+          accountId: scope.accountId,
           order: { ...order, status: order.status === "paid" ? "paid" : "created" },
-          subscription: await db.getSubscription(installationId),
-          entitlement: await db.getEntitlement(installationId),
+          subscription:
+            (scope.accountId ? await db.getSubscriptionForAccount(scope.accountId) : null) ??
+            (await db.getSubscription(scope.installationId)),
+          entitlement:
+            (scope.accountId ? await db.getEntitlementForAccount(scope.accountId) : null) ??
+            (await db.getEntitlement(scope.installationId)),
         },
       );
       if (patch) await persistLifecyclePatch(db, patch, { orderId });

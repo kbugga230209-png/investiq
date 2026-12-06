@@ -18,6 +18,8 @@ import {
 import { Reveal } from "@/components/motion/reveal";
 import { useSound } from "@/components/providers/sound-provider";
 import { usePortfolio } from "@/components/providers/portfolio-provider";
+import { useEntitlement } from "@/components/providers/entitlement-provider";
+import Link from "next/link";
 import { playSound } from "@/lib/sfx";
 import {
   exportAll,
@@ -99,6 +101,7 @@ function ToggleRow({
 
 
 export default function SettingsPage() {
+  const { account, logout } = useEntitlement();
   const { enabled: soundOn, setEnabled: setSound } = useSound();
   const { reset } = usePortfolio();
   const [notifications, setNotifications] = useState(false);
@@ -250,18 +253,48 @@ export default function SettingsPage() {
                 </span>
                 <div>
                   <p className="text-sm font-medium text-foreground">
-                    Profile
+                    {account ? "Signed in" : "Account"}
                   </p>
-                  <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-                    Sign-in, profile details and email preferences become
-                    available once authentication is connected (Supabase).
-                    Until then you are using InvestIQ as a local demo.
-                  </p>
+                  {account ? (
+                    <>
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        <span className="text-foreground" data-testid="account-email">
+                          {account.email}
+                        </span>
+                        {account.emailVerified ? " · verified" : " · unverified"} —
+                        your Plus subscription follows this account on every
+                        device. Signing out never touches local data in this
+                        browser.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
+                      You&apos;re using InvestIQ without an account. Sign in to
+                      keep Plus and purchases attached to your email across
+                      the website and the Android app. Local portfolios never
+                      leave this browser either way.
+                    </p>
+                  )}
                 </div>
               </div>
-              <span className="mt-1 shrink-0 rounded-full border border-border px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                Planned
-              </span>
+              {account ? (
+                <button
+                  type="button"
+                  data-testid="sign-out"
+                  onClick={() => void logout()}
+                  className="mt-1 shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                >
+                  Sign out
+                </button>
+              ) : (
+                <Link
+                  href="/sign-in"
+                  data-testid="sign-in-link"
+                  className="mt-1 shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                >
+                  Sign in
+                </Link>
+              )}
             </div>
 
             <div className="flex items-start justify-between gap-4 px-5 py-5">

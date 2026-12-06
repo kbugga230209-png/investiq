@@ -19,6 +19,7 @@ import { persistLifecyclePatch } from "@/lib/server/persist";
 import { verifyCheckoutSignature } from "@/lib/server/razorpay";
 import { mintEntitlementToken } from "@/lib/server/entitlement";
 import { rateLimit } from "@/lib/server/rate-limit";
+import { ownsOrder, resolvePaymentScope } from "@/lib/server/scope";
 
 function json(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {
@@ -54,13 +55,18 @@ export async function POST(req: Request): Promise<Response> {
     }
 
     const db = createPaymentsDb();
+    const scope = await resolvePaymentScope(req, db);
+    if (!scope) {
+      return json(401, { error: "missing x-investiq-installation header" });
+    }
     const order = await db.getOrderByRzpId(orderId);
     if (!order) {
       return json(404, { error: "unknown order" });
     }
-    if (order.installationId !== installationId) {
-      // Cross-user protection: an order can only be verified by its owner.
-      return json(403, { error: "order does not belong to this installation" });
+    if (!ownsOrder(order, scope)) {
+      // Cross-account / cross-device protection: an order can only be
+      // verified by its owning account (or, for legacy rows, its device).
+      return json(403, { error: "order does not belong to this account" });
     }
 
     if (!verifyCheckoutSignature({ orderId, paymentId, signature })) {
@@ -77,10 +83,15 @@ export async function POST(req: Request): Promise<Response> {
           // Deterministic id: a retried verify for the same payment can never
           // grant twice (same guard as webhook crash-retries).
           eventId: `verify:${orderId}:${paymentId}`,
-          installationId,
+          installationId: scope.installationId,
+          accountId: scope.accountId,
           order: { ...order, status: "created" },
-          subscription: await db.getSubscription(installationId),
-          entitlement: await db.getEntitlement(installationId),
+          subscription:
+            (scope.accountId ? await db.getSubscriptionForAccount(scope.accountId) : null) ??
+            (await db.getSubscription(scope.installationId)),
+          entitlement:
+            (scope.accountId ? await db.getEntitlementForAccount(scope.accountId) : null) ??
+            (await db.getEntitlement(scope.installationId)),
         },
       );
       if (patch) {
@@ -88,7 +99,9 @@ export async function POST(req: Request): Promise<Response> {
       }
     }
 
-    const entitlement = await db.getEntitlement(installationId);
+    const entitlement =
+      (scope.accountId ? await db.getEntitlementForAccount(scope.accountId) : null) ??
+      (await db.getEntitlement(scope.installationId));
     const validUntilIso = entitlement?.validUntil ?? null;
     const active =
       entitlement?.plan === "plus" &&
@@ -99,14 +112,18 @@ export async function POST(req: Request): Promise<Response> {
     }
 
     const token = mintEntitlementToken({
-      installationId,
+      installationId: scope.installationId,
+      sub: scope.accountId ?? undefined,
       exp: Math.floor(Date.parse(validUntilIso) / 1000),
       jti: entitlement.jti,
     });
     if (!token) return json(503, { error: "entitlement signing not configured" });
 
     // Self-check: never return a token we cannot verify.
-    const selfCheck = verifyEntitlementToken(token, { installationId });
+    const selfCheck = verifyEntitlementToken(token, {
+      installationId: scope.installationId,
+      sub: scope.accountId ?? undefined,
+    });
     if (!selfCheck.ok) return json(500, { error: "entitlement self-check failed" });
 
     return json(200, {
