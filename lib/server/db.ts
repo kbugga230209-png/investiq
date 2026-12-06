@@ -1,0 +1,338 @@
+/**
+ * Payments data access (P2) — SERVER ONLY.
+ *
+ * Two interchangeable backends behind one interface:
+ *  - Supabase (service role) when SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY
+ *    are configured — the production path. The service role bypasses RLS;
+ *    there are ZERO client policies (deny-by-default, see migration
+ *    0002_payments.sql).
+ *  - In-memory store for development/tests (mocked payment responses).
+ *
+ * Scope guard: this module may only ever touch the five payment tables
+ * (payment_customers, payment_orders, subscriptions, entitlements,
+ * webhook_events). It has no code path to portfolios, wallets, transactions,
+ * journals or academy data — those remain local-first (P1).
+ */
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { supabaseServiceEnv } from "@/lib/server/config";
+import type { BillingCycle, PlanId } from "@/lib/server/pricing";
+
+export type OrderStatus = "created" | "attempted" | "paid" | "failed" | "refunded";
+export type SubscriptionStatus =
+  | "created"
+  | "authenticated"
+  | "active"
+  | "past_due"
+  | "paused"
+  | "cancelled"
+  | "completed"
+  | "expired"
+  | "failed";
+
+export interface OrderRow {
+  razorpayOrderId: string;
+  installationId: string;
+  razorpaySubscriptionId?: string | null;
+  amountPaise: number;
+  currency: string;
+  plan: PlanId;
+  cycle: BillingCycle;
+  status: OrderStatus;
+  paymentId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SubscriptionRow {
+  installationId: string;
+  razorpaySubscriptionId: string;
+  plan: PlanId;
+  status: SubscriptionStatus;
+  currentPeriodStart?: string | null;
+  currentPeriodEnd?: string | null;
+  cancelAtPeriodEnd: boolean;
+  updatedAt: string;
+}
+
+export interface EntitlementRow {
+  installationId: string;
+  plan: "free" | "plus";
+  validUntil?: string | null;
+  sourceEvent?: string | null;
+  jti: string;
+  updatedAt: string;
+}
+
+export interface PaymentsDb {
+  claimWebhookEvent(eventId: string, eventType: string, payload: unknown): Promise<boolean>;
+  finishWebhookEvent(eventId: string, patch: { processed?: boolean; error?: string }): Promise<void>;
+  upsertCustomer(installationId: string): Promise<void>;
+  createOrder(order: OrderRow): Promise<void>;
+  getOrderByRzpId(rzpOrderId: string): Promise<OrderRow | null>;
+  markOrderPaid(rzpOrderId: string, paymentId: string): Promise<void>;
+  markOrderStatus(rzpOrderId: string, status: OrderStatus): Promise<void>;
+  getSubscription(installationId: string): Promise<SubscriptionRow | null>;
+  getSubscriptionByRzpId(razorpaySubscriptionId: string): Promise<SubscriptionRow | null>;
+  putSubscription(row: SubscriptionRow): Promise<void>;
+  getEntitlement(installationId: string): Promise<EntitlementRow | null>;
+  putEntitlement(row: EntitlementRow): Promise<void>;
+}
+
+/* ------------------------------ in-memory -------------------------------- */
+
+class MemoryPaymentsDb implements PaymentsDb {
+  events = new Map<string, { eventType: string; processed: boolean; error?: string }>();
+  customers = new Set<string>();
+  orders = new Map<string, OrderRow>();
+  subscriptions = new Map<string, SubscriptionRow>();
+  entitlements = new Map<string, EntitlementRow>();
+
+  async claimWebhookEvent(eventId: string, eventType: string): Promise<boolean> {
+    if (this.events.has(eventId)) return false;
+    this.events.set(eventId, { eventType, processed: false });
+    return true;
+  }
+  async finishWebhookEvent(eventId: string, patch: { processed?: boolean; error?: string }): Promise<void> {
+    const row = this.events.get(eventId);
+    if (!row) return;
+    if (patch.processed) row.processed = true;
+    if (patch.error !== undefined) row.error = patch.error;
+  }
+  async upsertCustomer(installationId: string): Promise<void> {
+    this.customers.add(installationId);
+  }
+  async createOrder(order: OrderRow): Promise<void> {
+    this.orders.set(order.razorpayOrderId, { ...order });
+  }
+  async getOrderByRzpId(rzpOrderId: string): Promise<OrderRow | null> {
+    const row = this.orders.get(rzpOrderId);
+    return row ? { ...row } : null;
+  }
+  async markOrderPaid(rzpOrderId: string, paymentId: string): Promise<void> {
+    const row = this.orders.get(rzpOrderId);
+    if (!row) return;
+    row.status = "paid";
+    row.paymentId = paymentId;
+    row.updatedAt = new Date().toISOString();
+  }
+  async markOrderStatus(rzpOrderId: string, status: OrderStatus): Promise<void> {
+    const row = this.orders.get(rzpOrderId);
+    if (!row) return;
+    row.status = status;
+    row.updatedAt = new Date().toISOString();
+  }
+  async getSubscription(installationId: string): Promise<SubscriptionRow | null> {
+    const row = this.subscriptions.get(installationId);
+    return row ? { ...row } : null;
+  }
+  async getSubscriptionByRzpId(razorpaySubscriptionId: string): Promise<SubscriptionRow | null> {
+    for (const row of this.subscriptions.values()) {
+      if (row.razorpaySubscriptionId === razorpaySubscriptionId) return { ...row };
+    }
+    return null;
+  }
+  async putSubscription(row: SubscriptionRow): Promise<void> {
+    this.subscriptions.set(row.installationId, { ...row });
+  }
+  async getEntitlement(installationId: string): Promise<EntitlementRow | null> {
+    const row = this.entitlements.get(installationId);
+    return row ? { ...row } : null;
+  }
+  async putEntitlement(row: EntitlementRow): Promise<void> {
+    this.entitlements.set(row.installationId, { ...row });
+  }
+}
+
+let memorySingleton: MemoryPaymentsDb | null = null;
+
+export function resetPaymentsDbForTests(): void {
+  memorySingleton = null;
+  supabaseSingleton = null;
+}
+
+/* -------------------------------- supabase ------------------------------- */
+
+let supabaseSingleton: SupabaseClient | null = null;
+
+function supabase(): SupabaseClient | null {
+  const env = supabaseServiceEnv();
+  if (!env) return null;
+  if (!supabaseSingleton) {
+    supabaseSingleton = createClient(env.url, env.serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  return supabaseSingleton;
+}
+
+function mapOrder(r: Record<string, unknown>): OrderRow {
+  return {
+    razorpayOrderId: String(r.razorpay_order_id),
+    installationId: String(r.installation_id),
+    razorpaySubscriptionId: (r.razorpay_subscription_id as string | null) ?? null,
+    amountPaise: Number(r.amount_paise),
+    currency: String(r.currency ?? "INR"),
+    plan: r.plan as PlanId,
+    cycle: (r.cycle as BillingCycle) ?? "monthly",
+    status: r.status as OrderStatus,
+    paymentId: (r.payment_id as string | null) ?? null,
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+  };
+}
+
+class SupabasePaymentsDb implements PaymentsDb {
+  constructor(private client: SupabaseClient) {}
+
+  async claimWebhookEvent(eventId: string, eventType: string, payload: unknown): Promise<boolean> {
+    const { error } = await this.client.from("webhook_events").insert({
+      event_id: eventId,
+      event_type: eventType,
+      payload: payload as object,
+    });
+    if (!error) return true;
+    if (error.code === "23505") return false; // unique violation = duplicate delivery
+    throw new Error(`webhook claim failed: ${error.message}`);
+  }
+  async finishWebhookEvent(eventId: string, patch: { processed?: boolean; error?: string }): Promise<void> {
+    await this.client
+      .from("webhook_events")
+      .update({
+        processed_at: patch.processed ? new Date().toISOString() : null,
+        error: patch.error ?? null,
+      })
+      .eq("event_id", eventId);
+  }
+  async upsertCustomer(installationId: string): Promise<void> {
+    const { error } = await this.client
+      .from("payment_customers")
+      .upsert({ installation_id: installationId }, { onConflict: "installation_id", ignoreDuplicates: true });
+    if (error) throw new Error(`customer upsert failed: ${error.message}`);
+  }
+  async createOrder(order: OrderRow): Promise<void> {
+    const { error } = await this.client.from("payment_orders").insert({
+      installation_id: order.installationId,
+      razorpay_order_id: order.razorpayOrderId,
+      razorpay_subscription_id: order.razorpaySubscriptionId ?? null,
+      amount_paise: order.amountPaise,
+      currency: order.currency,
+      plan: order.plan,
+      cycle: order.cycle,
+      status: order.status,
+      payment_id: order.paymentId ?? null,
+    });
+    if (error) throw new Error(`order insert failed: ${error.message}`);
+  }
+  async getOrderByRzpId(rzpOrderId: string): Promise<OrderRow | null> {
+    const { data, error } = await this.client
+      .from("payment_orders")
+      .select("*")
+      .eq("razorpay_order_id", rzpOrderId)
+      .maybeSingle();
+    if (error) throw new Error(`order read failed: ${error.message}`);
+    return data ? mapOrder(data as Record<string, unknown>) : null;
+  }
+  async markOrderPaid(rzpOrderId: string, paymentId: string): Promise<void> {
+    const { error } = await this.client
+      .from("payment_orders")
+      .update({ status: "paid", payment_id: paymentId, updated_at: new Date().toISOString() })
+      .eq("razorpay_order_id", rzpOrderId);
+    if (error) throw new Error(`order paid update failed: ${error.message}`);
+  }
+  async markOrderStatus(rzpOrderId: string, status: OrderStatus): Promise<void> {
+    const { error } = await this.client
+      .from("payment_orders")
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq("razorpay_order_id", rzpOrderId);
+    if (error) throw new Error(`order status update failed: ${error.message}`);
+  }
+  async getSubscription(installationId: string): Promise<SubscriptionRow | null> {
+    const { data, error } = await this.client
+      .from("subscriptions")
+      .select("*")
+      .eq("installation_id", installationId)
+      .maybeSingle();
+    if (error) throw new Error(`subscription read failed: ${error.message}`);
+    if (!data) return null;
+    const r = data as Record<string, unknown>;
+    return {
+      installationId: String(r.installation_id),
+      razorpaySubscriptionId: String(r.razorpay_subscription_id),
+      plan: r.plan as PlanId,
+      status: r.status as SubscriptionStatus,
+      currentPeriodStart: (r.current_period_start as string | null) ?? null,
+      currentPeriodEnd: (r.current_period_end as string | null) ?? null,
+      cancelAtPeriodEnd: Boolean(r.cancel_at_period_end),
+      updatedAt: String(r.updated_at),
+    };
+  }
+  async getSubscriptionByRzpId(razorpaySubscriptionId: string): Promise<SubscriptionRow | null> {
+    const { data, error } = await this.client
+      .from("subscriptions")
+      .select("*")
+      .eq("razorpay_subscription_id", razorpaySubscriptionId)
+      .maybeSingle();
+    if (error) throw new Error(`subscription read failed: ${error.message}`);
+    if (!data) return null;
+    const r = data as Record<string, unknown>;
+    return {
+      installationId: String(r.installation_id),
+      razorpaySubscriptionId: String(r.razorpay_subscription_id),
+      plan: r.plan as PlanId,
+      status: r.status as SubscriptionStatus,
+      currentPeriodStart: (r.current_period_start as string | null) ?? null,
+      currentPeriodEnd: (r.current_period_end as string | null) ?? null,
+      cancelAtPeriodEnd: Boolean(r.cancel_at_period_end),
+      updatedAt: String(r.updated_at),
+    };
+  }
+  async putSubscription(row: SubscriptionRow): Promise<void> {
+    const { error } = await this.client.from("subscriptions").upsert({
+      installation_id: row.installationId,
+      razorpay_subscription_id: row.razorpaySubscriptionId,
+      plan: row.plan,
+      status: row.status,
+      current_period_start: row.currentPeriodStart ?? null,
+      current_period_end: row.currentPeriodEnd ?? null,
+      cancel_at_period_end: row.cancelAtPeriodEnd,
+      updated_at: row.updatedAt,
+    });
+    if (error) throw new Error(`subscription upsert failed: ${error.message}`);
+  }
+  async getEntitlement(installationId: string): Promise<EntitlementRow | null> {
+    const { data, error } = await this.client
+      .from("entitlements")
+      .select("*")
+      .eq("installation_id", installationId)
+      .maybeSingle();
+    if (error) throw new Error(`entitlement read failed: ${error.message}`);
+    if (!data) return null;
+    const r = data as Record<string, unknown>;
+    return {
+      installationId: String(r.installation_id),
+      plan: r.plan as "free" | "plus",
+      validUntil: (r.valid_until as string | null) ?? null,
+      sourceEvent: (r.source_event as string | null) ?? null,
+      jti: String(r.jti),
+      updatedAt: String(r.updated_at),
+    };
+  }
+  async putEntitlement(row: EntitlementRow): Promise<void> {
+    const { error } = await this.client.from("entitlements").upsert({
+      installation_id: row.installationId,
+      plan: row.plan,
+      valid_until: row.validUntil ?? null,
+      source_event: row.sourceEvent ?? null,
+      jti: row.jti,
+      updated_at: row.updatedAt,
+    });
+    if (error) throw new Error(`entitlement upsert failed: ${error.message}`);
+  }
+}
+
+/** Backend factory: Supabase when configured, otherwise in-memory (dev/tests). */
+export function createPaymentsDb(): PaymentsDb {
+  if (supabase()) return new SupabasePaymentsDb(supabase()!);
+  if (!memorySingleton) memorySingleton = new MemoryPaymentsDb();
+  return memorySingleton;
+}
