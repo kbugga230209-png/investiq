@@ -3,13 +3,15 @@
  *
  * Two backends behind one interface:
  *  - `supabase` — real Supabase Auth (email/password, verification, reset)
- *    used automatically when NEXT_PUBLIC_SUPABASE_URL + ANON key are set;
- *    sessions are Supabase access tokens verified server-side via getUser().
+ *    used automatically when NEXT_PUBLIC_SUPABASE_URL + ANON key are set.
  *  - `dev` — a faithful local backend used when no project is configured
- *    (same honest-disclosure pattern as mock Razorpay orders). Issues the
- *    same-shaped signed session tokens; verification/reset tokens are
- *    returned in the response and clearly flagged `devMode: true` because
- *    no email can be sent.
+ *    AND the app is not in production (same honest-disclosure pattern as
+ *    mock Razorpay orders). Verification/reset tokens are returned in the
+ *    response and clearly flagged `devMode: true` because no email can be
+ *    sent.
+ *  - `unavailable` — PRODUCTION without Supabase configuration: every
+ *    credential/session operation fails closed with `not_configured` (503).
+ *    Production can NEVER silently fall back to the in-memory backend.
  *
  * Sessions: signed compact token `s1.<b64url(payload)>.<hex HMAC>` using
  * AUTH_SESSION_SECRET (dev-ephemeral in dev, required env in production).
@@ -20,7 +22,7 @@
  * always derived from a verified session here.
  */
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { resolveSecret } from "@/lib/server/config";
+import { isProductionLike, resolveSecret } from "@/lib/server/config";
 import { hmacSha256Hex, randomId, randomUuid, timingSafeEqualHex } from "@/lib/server/crypto";
 
 export const SESSION_COOKIE = "investiq_session";
@@ -78,6 +80,7 @@ function checkPassword(password: string, user: DevUser): boolean {
 }
 
 class DevAuthBackend {
+  readonly kind = "dev" as const;
   users = new Map<string, DevUser>(); // by email (lowercased)
   revokedJti = new Set<string>();
 
@@ -233,6 +236,7 @@ function decodeSessionToken(token: string): SessionClaims | null {
 /* ------------------------------------------------------------------ */
 
 class SupabaseAuthBackend {
+  readonly kind = "supabase" as const;
   private clientPromise: Promise<import("@supabase/supabase-js").SupabaseClient> | null = null;
 
   private async client() {
@@ -287,28 +291,61 @@ class SupabaseAuthBackend {
   }
 
   async requestPasswordReset(email: string): Promise<AuthResult<{ devResetToken?: string }>> {
+    // Production must know its own origin: a localhost fallback would put a
+    // dead link in every reset email (and Supabase also allowlists redirects).
+    const site = process.env.NEXT_PUBLIC_SITE_URL;
+    if (isProductionLike() && !site) return { ok: false, error: "not_configured" };
     const sb = await this.client();
-    await sb.auth.resetPasswordForEmail(email, { redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"}/sign-in` });
+    await sb.auth.resetPasswordForEmail(email, { redirectTo: `${site ?? "http://localhost:3000"}/sign-in` });
     return { ok: true, value: {} };
   }
 
-  async confirmPasswordReset(): Promise<AuthResult<AuthAccount>> {
-    // Supabase completes password recovery inside the emailed redirect
-    // (updateUser with a recovery session) — handled by the client SDK there.
-    return { ok: false, error: "not_configured" };
+  async confirmPasswordReset(input: { token: string; password: string }): Promise<AuthResult<AuthAccount>> {
+    if (input.password.length < 8) return { ok: false, error: "weak_password" };
+    const sb = await this.client();
+    // Consume the recovery token server-side: this briefly signs IN a
+    // transient recovery session on this server-side client (never returned
+    // to any caller), then sets the new password through the same session.
+    const { data: vd, error: vErr } = await sb.auth.verifyOtp({
+      token_hash: input.token,
+      type: "recovery",
+    });
+    if (vErr || !vd.user) return { ok: false, error: "invalid_token" };
+    const { data: upd, error: uErr } = await sb.auth.updateUser({ password: input.password });
+    if (uErr || !upd.user) return { ok: false, error: "invalid_token" };
+    // Drop the transient session from this client (persistSession: false —
+    // in-memory only) so nothing about it can be reused.
+    await sb.auth.signOut().catch(() => undefined);
+    return {
+      ok: true,
+      value: {
+        id: upd.user.id,
+        email: upd.user.email ?? "",
+        emailVerified: upd.user.email_confirmed_at != null,
+      },
+    };
   }
 
-  /** Server-side verification of a Supabase access token (never trusts claims). */
+  /**
+   * Sessions are OUR signed `s1` compact tokens (same cookie/Bearer for web
+   * and APK under both backends) — verified here with the server-held
+   * AUTH_SESSION_SECRET: constant-time MAC, expiry, structural checks.
+   * The client can never forge them; Supabase is the user directory, the
+   * session secret is the trust root. (Residual risk — Supabase-side
+   * disable does not propagate until `exp` — is documented in
+   * docs/architecture/P2.6-SECURITY-REVIEW.md.)
+   */
   async verifySessionToken(token: string): Promise<SessionInfo | null> {
-    const sb = await this.client();
-    const { data, error } = await sb.auth.getUser(token);
-    if (error || !data.user) return null;
+    const claims = decodeSessionToken(token);
+    if (!claims) return null;
+    // Login requires a confirmed email under Supabase, so any session we
+    // minted is post-verification by construction.
     return {
-      id: data.user.id,
-      email: data.user.email ?? "",
-      emailVerified: data.user.email_confirmed_at != null,
-      jti: data.user.id, // Supabase tokens have no separate jti; revocation via signOut server session
-      exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
+      id: claims.sub,
+      email: claims.email,
+      emailVerified: true,
+      jti: claims.jti,
+      exp: claims.exp,
     };
   }
 
@@ -322,7 +359,37 @@ class SupabaseAuthBackend {
 /* Backend selection + principal resolution                            */
 /* ------------------------------------------------------------------ */
 
-export type AuthBackendKind = "supabase" | "dev";
+export type AuthBackendKind = "supabase" | "dev" | "unavailable";
+
+/**
+ * Production without Supabase configuration: fails closed. No in-memory
+ * accounts, no dev tokens, no sessions — every credential operation maps to
+ * the existing `not_configured` → 503 response.
+ */
+class UnavailableAuthBackend {
+  readonly kind = "unavailable" as const;
+  async signUp(): Promise<AuthResult<never>> {
+    return { ok: false, error: "not_configured" };
+  }
+  async verifyEmail(): Promise<AuthResult<never>> {
+    return { ok: false, error: "not_configured" };
+  }
+  async signIn(): Promise<AuthResult<never>> {
+    return { ok: false, error: "not_configured" };
+  }
+  async requestPasswordReset(): Promise<AuthResult<never>> {
+    return { ok: false, error: "not_configured" };
+  }
+  async confirmPasswordReset(): Promise<AuthResult<never>> {
+    return { ok: false, error: "not_configured" };
+  }
+  verifySessionToken(): null {
+    return null;
+  }
+  revoke(): void {
+    /* nothing to revoke — no session can exist */
+  }
+}
 
 let devSingleton: DevAuthBackend | null = null;
 
@@ -342,11 +409,22 @@ interface AuthBackend {
 }
 
 let supabaseAuth: SupabaseAuthBackend | null = null;
+let unavailableSingleton: UnavailableAuthBackend | null = null;
 
+/**
+ * Backend selection — NO silent fallbacks:
+ *   supabase configured     → Supabase
+ *   production, unconfigured → unavailable (fail closed, 503)
+ *   dev/test, unconfigured   → in-memory dev backend
+ */
 export function authBackend(): AuthBackend {
   if (supabaseAuthConfigured()) {
     if (!supabaseAuth) supabaseAuth = new SupabaseAuthBackend();
     return supabaseAuth as unknown as AuthBackend;
+  }
+  if (isProductionLike()) {
+    if (!unavailableSingleton) unavailableSingleton = new UnavailableAuthBackend();
+    return unavailableSingleton as unknown as AuthBackend;
   }
   if (!devSingleton) devSingleton = new DevAuthBackend();
   return devSingleton as unknown as AuthBackend;
@@ -356,6 +434,7 @@ export function resetAuthForTests(): void {
   devSingleton?.resetForTests();
   devSingleton = null;
   supabaseAuth = null;
+  unavailableSingleton = null;
 }
 
 /** Reads the session token from cookie (web) or Authorization header (APK). */
@@ -403,8 +482,9 @@ export function sessionClearCookie(): string {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }
 
+/** True only when the dev backend is actually serving (never in production). */
 export function isDevAuthMode(): boolean {
-  return !supabaseAuthConfigured();
+  return !supabaseAuthConfigured() && !isProductionLike();
 }
 
 /* ------------------------------------------------------------------ */

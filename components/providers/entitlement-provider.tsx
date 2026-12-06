@@ -15,6 +15,9 @@
 import * as React from "react";
 import { getInstallationId } from "@/lib/persistence";
 
+/** Which auth backend the server is running (from /api/auth/session). */
+export type AuthBackendMode = "supabase" | "dev" | "unavailable";
+
 export interface AuthAccountInfo {
   id: string;
   email: string;
@@ -66,6 +69,8 @@ interface EntitlementContextValue {
   available: boolean;
   /** Authenticated account (P2.5) — null when signed out. */
   account: AuthAccountInfo | null;
+  /** Server auth mode for honest UI disclosure; null until first fetch. */
+  authBackend: AuthBackendMode | null;
   refreshSession: () => Promise<void>;
   logout: () => Promise<void>;
   entitlement: EntitlementSnapshot;
@@ -119,6 +124,7 @@ export function EntitlementProvider({ children }: { children: React.ReactNode })
   const [paymentPhase, setPaymentPhase] = React.useState<PaymentPhase>("idle");
   const [paymentError, setPaymentError] = React.useState<string | null>(null);
   const [account, setAccount] = React.useState<AuthAccountInfo | null>(null);
+  const [authBackend, setAuthBackend] = React.useState<AuthBackendMode | null>(null);
   const initialLoadDone = React.useRef(false);
 
   const refresh = React.useCallback(async () => {
@@ -153,8 +159,12 @@ export function EntitlementProvider({ children }: { children: React.ReactNode })
   const refreshSession = React.useCallback(async () => {
     try {
       const res = await fetch("/api/auth/session", { cache: "no-store" });
-      const body = (await res.json()) as { account: AuthAccountInfo | null };
+      const body = (await res.json()) as {
+        account: AuthAccountInfo | null;
+        backend?: AuthBackendMode;
+      };
       setAccount(body.account ?? null);
+      setAuthBackend(body.backend ?? null);
     } catch {
       setAccount(null);
     }
@@ -221,6 +231,7 @@ export function EntitlementProvider({ children }: { children: React.ReactNode })
       loading,
       available,
       account,
+      authBackend,
       refreshSession,
       logout,
       entitlement,
@@ -238,6 +249,7 @@ export function EntitlementProvider({ children }: { children: React.ReactNode })
       loading,
       available,
       account,
+      authBackend,
       refreshSession,
       logout,
       entitlement,

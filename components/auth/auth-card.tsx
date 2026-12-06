@@ -73,7 +73,7 @@ async function postJson(path: string, body: unknown): Promise<{ status: number; 
 export function AuthCard({ mode }: AuthCardProps) {
   const { play } = useSound();
   const router = useRouter();
-  const { refreshSession, refresh } = useEntitlement();
+  const { refreshSession, refresh, authBackend } = useEntitlement();
   const [errors, setErrors] = useState<FieldErrors>({});
   const [submitted, setSubmitted] = useState(false);
   const [notices, setNotices] = useState<string[]>([]);
@@ -222,16 +222,25 @@ export function AuthCard({ mode }: AuthCardProps) {
         <h1 className="text-2xl font-semibold tracking-tight text-foreground">{heading}</h1>
         <p className="mt-1.5 text-sm text-muted-foreground">{subheading}</p>
 
-        {/* Backend disclosure — honest, visible before submit */}
-        <div className="mt-6 flex gap-2.5 rounded-xl border border-warning/30 bg-warning/6 px-4 py-3.5">
-          <Info className="mt-0.5 size-4 shrink-0 text-warning" />
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            <span className="font-medium text-foreground">Account mode:</span>{" "}
-            accounts are stored server-side and real — but until a Supabase
-            project is linked, no email can be sent, so verification and
-            reset tokens appear right here instead of in your inbox.
-          </p>
-        </div>
+        {/* Backend disclosure — honest, visible before submit; text follows
+            the live server mode (supabase | dev | unavailable). */}
+        {authBackend && (
+          <div
+            data-testid="auth-backend-banner"
+            data-mode={authBackend}
+            className="mt-6 flex gap-2.5 rounded-xl border border-warning/30 bg-warning/6 px-4 py-3.5"
+          >
+            <Info className="mt-0.5 size-4 shrink-0 text-warning" />
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              <span className="font-medium text-foreground">Account mode:</span>{" "}
+              {authBackend === "supabase"
+                ? "sign-in uses InvestIQ accounts — verification and password-reset emails are sent automatically."
+                : authBackend === "unavailable"
+                  ? "accounts are unavailable in this environment until Supabase is configured — sign-in is disabled."
+                  : "local development mode — accounts are stored server-side, but no email can be sent, so verification and reset tokens appear right here instead of in your inbox."}
+            </p>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
           {step === "signup" && (

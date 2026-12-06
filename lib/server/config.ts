@@ -16,7 +16,15 @@
 
 import { randomBytes } from "node:crypto";
 
-const isProduction = () => process.env.NODE_ENV === "production";
+/**
+ * Production = Node production build OR a Vercel production deployment.
+ * Both are treated alike: no dev fallbacks, no ephemeral secrets, no mock
+ * payment harness (see paymentsEnabled / authBackend).
+ */
+export function isProductionLike(): boolean {
+  return process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
+}
+const isProduction = isProductionLike;
 
 /** Per-process dev/test secret — generated once, never persisted, never in prod. */
 const devSecrets = new Map<string, string>();
@@ -71,9 +79,25 @@ export function supabaseConfigured(): boolean {
   return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
-/** Payments are usable when we can at least sign/verify (secret or dev mode). */
+/**
+ * Payments are usable when we can sign/verify AND the storage/checkout
+ * backend for the current environment is correct:
+ *
+ *  - dev/test: ephemeral-or-env secrets are enough (mock checkout runs).
+ *  - production: requires REAL Razorpay credentials (no mock orders or mock
+ *    checkout may ever run in production) AND the Supabase service backend
+ *    (payment rows must survive cold starts — an in-memory fallback in
+ *    production would silently lose purchases). Missing either → every
+ *    payment endpoint returns 503: fail closed, never fall back.
+ */
 export function paymentsEnabled(): boolean {
-  return entitlementSecret() !== null && razorpayKeySecret() !== null && razorpayWebhookSecret() !== null;
+  if (entitlementSecret() === null || razorpayKeySecret() === null || razorpayWebhookSecret() === null) {
+    return false;
+  }
+  if (isProductionLike()) {
+    return razorpayLiveConfigured() && supabaseConfigured();
+  }
+  return true;
 }
 
 /** Server-only service-role client env (never exposed to the browser). */
