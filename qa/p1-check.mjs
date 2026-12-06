@@ -147,7 +147,12 @@ check(
   restoredVisible,
   `valid import accepted: "${(status2 ?? "").trim().slice(0, 70)}"`,
 );
-await page.waitForTimeout(1000); // let the post-restore reload finish
+await page.waitForTimeout(1000); // let the post-restore reload start
+// The restore triggers `location.reload()` — wait until the fresh document
+// is fully idle before attaching the next file (otherwise the file lands on
+// the unloading document and its toast never appears).
+await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+await page.waitForTimeout(300);
 
 // Invalid import → rejected, data untouched
 await page.locator('input[type="file"]').setInputFiles({
@@ -155,7 +160,7 @@ await page.locator('input[type="file"]').setInputFiles({
   mimeType: "application/json",
   buffer: Buffer.from("{not a backup"),
 });
-await page.waitForTimeout(600);
+await page.waitForTimeout(900);
 const status3 = await page.locator('[role="status"]').textContent();
 check(
   (status3 ?? "").includes("Could not read"),

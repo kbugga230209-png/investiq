@@ -139,6 +139,23 @@ async function ensureMeta(): Promise<void> {
   });
 }
 
+/**
+ * The device's anonymous installation id (P2/P3 payments identity).
+ * Created once in IndexedDB `meta` by P1's bootstrap; sent as the
+ * `x-investiq-installation` header on payment/entitlement API calls.
+ * Never a secret — it grants no privileges without server-verified signatures.
+ */
+export async function getInstallationId(): Promise<string> {
+  await ensureMeta();
+  const row = await getDb().meta.get("app");
+  if (!row?.installationId) {
+    const id = crypto.randomUUID();
+    await getDb().meta.update("app", { installationId: id });
+    return id;
+  }
+  return row.installationId;
+}
+
 /** Replace-mode write of portfolio tables (sanctioned for seed/migrate/reset/import). */
 async function replacePortfolioState(
   snap: PortfolioSnapshot,

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { SoundProvider } from "@/components/providers/sound-provider";
+import { EntitlementProvider } from "@/components/providers/entitlement-provider";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -75,7 +76,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} dark h-full`}
     >
       <body className="flex min-h-full flex-col">
-        <SoundProvider>{children}</SoundProvider>
+        <EntitlementProvider>
+          <SoundProvider>{children}</SoundProvider>
+        </EntitlementProvider>
       </body>
     </html>
   );

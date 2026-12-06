@@ -26,8 +26,8 @@ const plusFeatures = [
 ];
 
 /**
- * Pricing — honest terms. Payment activation is gated on Razorpay approval;
- * the UI states this explicitly instead of implying live billing.
+ * Pricing — honest terms. Checkout runs in Razorpay TEST mode (P3); the UI
+ * states this explicitly instead of implying live billing.
  */
 export function Pricing() {
   return (
@@ -158,16 +158,18 @@ export function Pricing() {
             </h4>
             <ul className="mt-3 space-y-2 text-sm leading-relaxed text-muted-foreground">
               <li>
-                • Payments will be processed securely via Razorpay once
-                subscription billing is activated for your account. Until then,
-                no charges will occur.
+                • Checkout runs through Razorpay in <strong>test mode</strong>:
+                the full payment flow is live (order, verification,
+                entitlement restore) but no real money is charged. Live
+                billing switches on only after payment-account approval and
+                an explicit launch.
               </li>
               <li>
-                • Once billing is active, paid plans will renew automatically
-                for the chosen period (monthly or annual) unless cancelled
-                before the renewal date. You can cancel anytime from
-                Subscription settings — access continues until the end of
-                the paid period.
+                • Once live billing is active, paid plans will renew
+                automatically for the chosen period (monthly or annual) unless
+                cancelled before the renewal date. You can cancel anytime from
+                Subscription settings — access continues until the end of the
+                paid period.
               </li>
               <li>
                 • Refunds follow our{" "}

@@ -1,4 +1,4 @@
-# InvestIQ Payments API (P2)
+# InvestIQ Payments API (P2 · P3)
 
 Server-side payment infrastructure. All endpoints are **server-only secret
 holders**: no response ever contains a service-role key, Razorpay secret or
@@ -62,6 +62,27 @@ placeholder; see `P2-REVIEW-FIXES.md` §Task 1). Values are pinned by
   test mode with keys present, `orderId` is a real `order_*` id.
 - `401` missing/invalid identity · `400` unknown plan/cycle · `429` more than
   10 orders/minute for one installation · `503` not configured.
+
+## POST /api/payments/test-checkout  *(P3)*
+
+Razorpay **TEST-MODE** checkout harness for mock orders (`order_mock_*`) —
+lets the full payment UX run with no Razorpay account and no money. Body:
+`{ "orderId": "…", "outcome": "success" | "failed" | "cancelled" }`.
+
+- Client-supplied `amountPaise`/`plan`/`signature`/`paymentId` are **ignored**:
+  on `success` the server mints `pay_mock_*` and signs
+  `HMAC(order|payment, RAZORPAY_KEY_SECRET)` itself — the client then still
+  passes the independent `/api/payments/verify` check.
+- `failed` applies the `payment.failed` lifecycle event (order → failed,
+  nothing granted); `cancelled` writes nothing (order stays retryable).
+- Refuses (403) when real Razorpay credentials are configured
+  (`razorpayLiveConfigured`) or for non-mock orders — genuine Checkout.js is
+  the only path then. `409` when the order is already paid.
+
+**Responses** — `200 {outcome, orderId[, paymentId, signature, mock]}` ·
+`400` bad input · `401` no identity · `403` foreign order / not mock /
+credentials configured · `404` unknown order · `409` already paid ·
+`429` rate-limited (10/min/installation) · `503` not configured.
 
 ## POST /api/payments/verify
 

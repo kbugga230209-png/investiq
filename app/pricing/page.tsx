@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PublicPage } from "@/components/layout/page-hero";
 import { Reveal, Stagger } from "@/components/motion/reveal";
 import { Check, Sparkles, ShieldCheck, Info, X } from "lucide-react";
+import { UpgradeButton } from "@/components/payments/upgrade-button";
 
 export const metadata: Metadata = {
   title: "Pricing",
@@ -139,17 +140,11 @@ export default function PricingPage() {
           </ul>
 
           <div className="relative mt-7">
-            <button
-              type="button"
-              disabled
-              className="h-11 w-full cursor-not-allowed rounded-lg bg-primary/40 text-sm font-semibold text-primary-foreground/80"
-              aria-disabled="true"
-            >
-              Upgrade — payments not yet activated
-            </button>
+            <UpgradeButton defaultCycle="monthly" />
             <p className="mt-3 text-center text-[11px] leading-relaxed text-muted-foreground">
-              Secure Razorpay checkout will go live after payment account
-              approval. No charges occur before then.
+              Razorpay <strong className="text-warning">test mode</strong> — no
+              real money moves. Live charges start only after payment-account
+              approval and an explicit launch.
             </p>
           </div>
         </div>
@@ -213,15 +208,16 @@ export default function PricingPage() {
           <div className="mt-5 space-y-4 text-sm leading-relaxed text-muted-foreground">
             <p>
               <strong className="text-foreground">
-                Payments are not live yet.
+                Checkout runs in Razorpay test mode.
               </strong>{" "}
-              InvestIQ is preparing to activate subscription billing through
-              Razorpay. Until that account is approved and configured, this
-              site does not collect any payment — the upgrade button is
-              intentionally disabled rather than fake.
+              The full payment flow — order, signature verification, webhook
+              handling and entitlement restore — is live, but against a test
+              checkout with no real money and no card details. This site
+              charges nothing until payment-account approval and an explicit
+              production launch.
             </p>
             <p>
-              <strong className="text-foreground">When billing activates:</strong>{" "}
+              <strong className="text-foreground">When live billing activates:</strong>{" "}
               Plus subscriptions will renew automatically for the period you
               choose (₹50 per month or ₹499 per year), and you can cancel at
               any time from Subscription settings. Cancelling stops future
