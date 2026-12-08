@@ -165,9 +165,25 @@ select 'tables' as chk,
                               'subscriptions','entitlements','webhook_events')) as ok
 union all
 select 'enums',
-       (select count(*) = 3 from pg_type t join pg_namespace n on n.oid = t.typnamespace
+       (select count(*) = 3
+          from pg_type t
+          join pg_namespace n on n.oid = t.typnamespace
          where n.nspname = 'public'
-           and t.typname in ('plan_tier','subscription_status','payment_status'))
+           and t.typtype = 'e'
+           and ( (t.typname = 'plan_tier'
+                  and (select array_agg(e.enumlabel::text order by e.enumsortorder)
+                          from pg_enum e where e.enumtypid = t.oid)
+                      = array['free','plus'])
+              or (t.typname = 'subscription_status'
+                  and (select array_agg(e.enumlabel::text order by e.enumsortorder)
+                          from pg_enum e where e.enumtypid = t.oid)
+                      = array['created','authenticated','active','past_due','paused',
+                              'cancelled','completed','expired','failed'])
+              or (t.typname = 'payment_status'
+                  and (select array_agg(e.enumlabel::text order by e.enumsortorder)
+                          from pg_enum e where e.enumtypid = t.oid)
+                      = array['created','attempted','paid','failed','refunded'])
+               )) as ok
 union all
 select 'rls_enabled',
        (select count(*) = 5 from pg_tables
@@ -187,7 +203,7 @@ select 'fn_exec_public_denied',
           select 1
             from pg_proc p
             join pg_namespace n on n.oid = p.pronamespace
-            cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.procfowner))) as a
+            cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) as a
            where n.nspname = 'public'
              and p.proname = 'validate_entitlement'
              and a.grantee = 0
@@ -203,8 +219,33 @@ select 'fn_exec_service_role_allowed',
        has_function_privilege('service_role', 'public.validate_entitlement(uuid,text)', 'execute') = true
 union all
 select 'triggers',
-       (select count(*) = 4 from information_schema.triggers
-         where trigger_name like 't_%_updated' and event_object_schema = 'public');
+       ((select count(*)
+           from (values
+             ('t_payment_customers_updated','payment_customers'),
+             ('t_payment_orders_updated',   'payment_orders'),
+             ('t_subscriptions_updated',    'subscriptions'),
+             ('t_entitlements_updated',     'entitlements')
+           ) as e(trg, tbl)
+          where exists (
+            select 1
+              from pg_trigger tr
+              join pg_class tc on tc.oid = tr.tgrelid
+              join pg_namespace tn on tn.oid = tc.relnamespace
+              join pg_proc p on p.oid = tr.tgfoid
+             where not tr.tgisinternal
+               and tr.tgname = e.trg
+               and tn.nspname = 'public'
+               and tc.relname = e.tbl
+               and p.proname = 'set_updated_at')) = 4
+        and
+        (select count(*)
+           from pg_trigger tr
+           join pg_class tc on tc.oid = tr.tgrelid
+           join pg_namespace tn on tn.oid = tc.relnamespace
+          where not tr.tgisinternal
+            and tn.nspname = 'public'
+            and tc.relname in ('payment_customers','payment_orders','subscriptions',
+                               'entitlements','webhook_events')));
 ```
 
 **All nine rows → `ok = t`** (SQL Editor displays booleans as `t` / `f`).
@@ -252,40 +293,65 @@ select 'account_columns' as chk,
                               'subscriptions','entitlements')) as ok
 union all
 select 'account_indexes',
-       (select count(distinct t.relname) = 4
-          from pg_index i
-          join pg_class t on t.oid = i.indrelid
-          join pg_namespace tn on tn.oid = t.relnamespace
-         where tn.nspname = 'public'
-           and t.relname in ('payment_customers','payment_orders','subscriptions',
-                             'entitlements')
-           and i.indisprimary = false
-           and i.indnkeyatts = 1
-           and i.indkey[0] > 0
-           and exists (select 1 from pg_attribute a
-                        where a.attrelid = t.oid
-                          and a.attnum = i.indkey[0]
-                          and a.attname = 'account_id')) as ok
+       (select count(*) = 4
+          from (values
+            ('idx_payment_customers_account','payment_customers'),
+            ('idx_payment_orders_account',    'payment_orders'),
+            ('idx_subscriptions_account',     'subscriptions'),
+            ('idx_entitlements_account',      'entitlements')
+          ) as e(idx_name, tbl)
+         where exists (
+           select 1
+             from pg_class ic
+             join pg_namespace icn on icn.oid = ic.relnamespace
+             join pg_index i on i.indexrelid = ic.oid
+             join pg_class t on t.oid = i.indrelid
+             join pg_namespace tn on tn.oid = t.relnamespace
+             join pg_attribute a on a.attrelid = t.oid and a.attnum = i.indkey[0]
+            where icn.nspname = 'public'
+              and ic.relname = e.idx_name
+              and ic.relkind = 'i'
+              and tn.nspname = 'public'
+              and t.relname = e.tbl
+              and i.indnkeyatts = 1
+              and a.attname = 'account_id')) as ok
 union all
 select 'fk_to_auth_users',
-       (select count(*) = 4 and count(distinct c.relname) = 4
-          from pg_constraint con
-          join pg_class c on c.oid = con.conrelid
-          join pg_namespace n on n.oid = c.relnamespace
-          join pg_class fc on fc.oid = con.confrelid
-          join pg_namespace fn on fn.oid = fc.relnamespace
-          cross join lateral unnest(con.conkey) with ordinality as sk(attnum, ord)
-          cross join lateral unnest(con.confkey) with ordinality as fk(attnum, ord)
-          join pg_attribute a on a.attrelid = con.conrelid and a.attnum = sk.attnum
-          join pg_attribute fa on fa.attrelid = con.confrelid and fa.attnum = fk.attnum
-         where con.contype = 'f'
-           and n.nspname = 'public'
-           and c.relname in ('payment_customers','payment_orders','subscriptions',
-                             'entitlements')
-           and a.attname = 'account_id'
-           and fn.nspname = 'auth'
-           and fc.relname = 'users'
-           and fa.attname = 'id') as ok
+       ((select count(distinct con.oid)
+           from pg_constraint con
+           join pg_class c on c.oid = con.conrelid
+           join pg_namespace n on n.oid = c.relnamespace
+           cross join lateral unnest(con.conkey) with ordinality as sk(attnum, ord)
+           join pg_attribute a on a.attrelid = con.conrelid and a.attnum = sk.attnum
+          where con.contype = 'f'
+            and n.nspname = 'public'
+            and a.attname = 'account_id') = 4
+        and
+        (select count(*) = 4
+              and count(distinct c.relname) = 4
+           from pg_constraint con
+           join pg_class c on c.oid = con.conrelid
+           join pg_namespace n on n.oid = c.relnamespace
+           join pg_class fc on fc.oid = con.confrelid
+           join pg_namespace fn on fn.oid = fc.relnamespace
+           cross join lateral unnest(con.conkey) with ordinality as sk(attnum, ord)
+           cross join lateral unnest(con.confkey) with ordinality as fk(attnum, ord)
+           join pg_attribute a on a.attrelid = con.conrelid and a.attnum = sk.attnum
+           join pg_attribute fa on fa.attrelid = con.confrelid
+                                and fa.attnum = fk.attnum
+                                and fk.ord = sk.ord
+          where con.contype = 'f'
+            and n.nspname = 'public'
+            and a.attname = 'account_id'
+            and fn.nspname = 'auth'
+            and fc.relname = 'users'
+            and fa.attname = 'id'
+            and array_length(con.conkey, 1) = 1
+            and con.confdeltype = 'n'
+            and a.attnotnull = false
+            and format_type(a.atttypid, a.atttypmod) = 'uuid'
+            and c.relname in ('payment_customers','payment_orders',
+                              'subscriptions','entitlements'))) as ok
 union all
 select 'rls_still_on',
        (select count(*) = 5 from pg_tables
@@ -300,14 +366,19 @@ select 'rls_still_on',
 **Diagnostic listings** (read-only; run only if a gate fails):
 
 ```sql
--- FK proof detail: source → referenced, one row per account_id FK.
--- Expected exactly 4 rows, all: public | <table> | account_id | auth | users | id
+-- FK proof detail: source → referenced matched by ordinal position, one
+-- row per account_id FK. Expected exactly 4 rows, all:
+-- public | <table> | account_id | uuid | false | auth | users | id | n | 1
 select n.nspname  as source_schema,
        c.relname   as source_table,
        a.attname   as source_column,
+       format_type(a.atttypid, a.atttypmod) as source_type,
+       a.attnotnull as source_not_null,
        fn.nspname  as referenced_schema,
        fc.relname  as referenced_table,
-       fa.attname  as referenced_column
+       fa.attname  as referenced_column,
+       con.confdeltype as delete_action,
+       array_length(con.conkey, 1) as fk_column_count
   from pg_constraint con
   join pg_class c on c.oid = con.conrelid
   join pg_namespace n on n.oid = c.relnamespace
@@ -316,7 +387,9 @@ select n.nspname  as source_schema,
   cross join lateral unnest(con.conkey) with ordinality as sk(attnum, ord)
   cross join lateral unnest(con.confkey) with ordinality as fk(attnum, ord)
   join pg_attribute a on a.attrelid = con.conrelid and a.attnum = sk.attnum
-  join pg_attribute fa on fa.attrelid = con.confrelid and fa.attnum = fk.attnum
+  join pg_attribute fa on fa.attrelid = con.confrelid
+                       and fa.attnum = fk.attnum
+                       and fk.ord = sk.ord
  where con.contype = 'f'
    and n.nspname = 'public'
    and c.relname in ('payment_customers','payment_orders','subscriptions','entitlements')
@@ -374,7 +447,7 @@ select t.relname  as table_name,
 | **0002 succeeds, 0003 fails before its first statement** | Exact post-0002 state: 5 tables, 3 enums, 0 `account_id` columns | §4 rows all `f` (except `rls_still_on` = `t`) | **Yes** — full 0003 applies cleanly | No |
 | **0003 stops after one or more statements** (statement-at-a-time mode) | Subset of the 4 `account_id` columns + subset of the 4 indexes | §4 `account_columns` / `account_indexes` counts < 4; FK detail listing shows which tables landed | **Yes for missing columns and missing indexes** — `IF NOT EXISTS` skips what already landed and applies the rest | **Only if** a column exists **without** its FK (see §6.2 case A) — cannot arise from this script’s atomic `ADD COLUMN … REFERENCES`, only from manual interference |
 | **SQL Editor fails mid-script** (batch mode possible) | Either full rollback of that file to its pre-run state, or any partial subset — **unknown until diagnosed** | Run §3 (after a 0002 error) or §4 (after a 0003 error) **before anything else** | Depends on diagnosed state — treat as the two rows above | Per §6.2 |
-| **0002 itself fails mid-script** | Subset of tables/enums/columns/triggers/grants | §3 gate rows show which objects are missing | **Yes** — full 0002 re-run is syntactically safe and creates missing objects | Only for §6.2 cases B–D |
+| **0002 itself fails mid-script** | Subset of tables/enums/columns/triggers/grants | §3 gate rows show which objects are missing | **Yes** — full 0002 re-run is syntactically safe and creates missing objects | Only for §6.2 cases B–E |
 
 ### 6.2 Conditions a normal re-run does NOT repair (semantic gaps)
 
@@ -392,6 +465,7 @@ and requires the explicit-approval protocol in §8.5 before execution:
 | **B** | Unexpected client policy on any of the five payment tables (0002 contains **no** `DROP POLICY`) | §3 `no_payment_policies` = `f`; policy diagnostic names it | **Exact object:** the single policy `public.<policyname>` on `public.<table>`, with its `cmd`/`qual` recorded from the policy diagnostic before any change. **Intended replacement:** none — target state is **zero policies** (deny-all); remove only that identified policy: `DROP POLICY <policyname> ON public.<table>;` after reviewing how it appeared. Destructive → §8.5 approval required |
 | **C** | An enum pre-exists with **wrong labels** (0002’s `DO` block skips on `duplicate_object`) | Deep check: compare `pg_enum` labels for `plan_tier` / `subscription_status` / `payment_status` against the file | **Exact object:** the specific type `public.plan_tier` / `public.subscription_status` / `public.payment_status` whose `pg_enum` labels differ from 0002’s definition (record both label sets first). **Intended replacement:** the same type name carrying 0002’s exact label list — only after confirming no table/column depends on it. Destructive `DROP TYPE` + recreate → §8.5 approval required; pre-check confirmed all three absent, so this is a contingency |
 | **D** | An index exists on the **wrong column** under an expected name (`IF NOT EXISTS` will not replace it) | §4 `account_indexes` = `f` while index detail shows a differently-columned index | **Exact object:** the index `public.<index_name>` on `public.<table>` named by the index detail listing as keying a column other than `account_id`. **Intended replacement:** single-key index `idx_<table>_account` on `public.<table> (account_id)` (0003’s definition). Destructive: `DROP INDEX public.<index_name>;` then the `CREATE INDEX` line → §8.5 approval required |
+| **E** | A target table already exists with **incorrect structure** (missing/extra columns, wrong types, wrong constraints) — `CREATE TABLE IF NOT EXISTS` creates nothing when the name exists and **never alters an existing table’s shape** (§7) | §3 `tables` = `t` while a read-only column-level comparison of `information_schema.columns` per table against 0002’s `CREATE TABLE` definitions shows drift — the §3 gates alone cannot see shape | **Exact object:** the specific `public.<table>` plus each differing column named from that diagnostic. **Intended replacement:** the table shape exactly as defined in `0002_payments.sql`. Correction = a reviewed, explicitly approved statement under §8.5 — additive `ALTER TABLE … ADD COLUMN` where that suffices; any removal or reshaping of existing columns is destructive and falls under §8.5 items 3–4. Never improvised |
 
 Everything else — missing tables, missing enums, missing columns **with**
 their FK, missing indexes, missing triggers, disabled RLS, re-opened
@@ -425,7 +499,7 @@ applied — `IF NOT EXISTS`, `CREATE OR REPLACE`, `DO` + `duplicate_object`,
 | Statement class | Rerun-safe? | Repairs on rerun | Does NOT repair |
 |---|---|---|---|
 | 0002 `DO create type` | ✅ (exception → null) | missing enums | wrong-label pre-existing enum (**§6.2 C**) |
-| 0002 `create table if not exists` | ✅ | missing tables | shape drift on an existing table |
+| 0002 `create table if not exists` | ✅ | missing tables | shape drift on an existing table (**§6.2 E**) |
 | 0002 `add column if not exists` | ✅ | missing columns | — |
 | 0002 backfill `update … where status is null` | ✅ (0 rows) | rows with null status | — |
 | 0002 `enable row level security` | ✅ | RLS re-enabled if turned off | — |
@@ -438,7 +512,8 @@ applied — `IF NOT EXISTS`, `CREATE OR REPLACE`, `DO` + `duplicate_object`,
 
 **Bottom line:** re-run is the default recovery action, but it is a
 *forward repair* guided by the §3/§4 gates — never a blind substitute for
-diagnosis, and never a substitute for the four targeted corrections above.
+diagnosis, and never a substitute for the five targeted corrections in
+§6.2 (cases A–E).
 
 ---
 
@@ -485,9 +560,12 @@ the CLI would see zero recorded migrations.
 - **Checkpoints:** §3 after 0002 (before 0003 starts) and §4 after 0003 —
   staged so any failure has exact attribution.
 - **Backup:** fresh project, zero rows, additive-only DDL → no
-  pre-migration backup is required; Supabase free-tier daily backups exist
-  but restore is unnecessary for this state and would discard any
-  post-apply work.
+  pre-migration backup is required; this remains the documented
+  decision, and recovery is forward corrective SQL (boundaries below),
+  not restore. Note: Supabase automatic daily backups are available on
+  **Pro, Team and Enterprise plans — not on Free** — so restore is not
+  an available recovery path for this project in any case, and would
+  discard post-apply work if it were.
 - **Recovery boundaries — normal vs exceptional (reconciled with §6.2):**
   1. **Normal execution and reruns are non-destructive.** They consist
      only of re-pasting the unchanged, already-reviewed migration files
