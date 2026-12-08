@@ -308,7 +308,7 @@ select 'account_indexes',
              from pg_class ic
              join pg_namespace icn on icn.oid = ic.relnamespace
              join pg_index i on i.indexrelid = ic.oid
-             join pg_am am on am.oid = i.indam
+             join pg_am am on am.oid = ic.relam
              join pg_class t on t.oid = i.indrelid
              join pg_namespace tn on tn.oid = t.relnamespace
              join pg_attribute a on a.attrelid = t.oid and a.attnum = i.indkey[0]
