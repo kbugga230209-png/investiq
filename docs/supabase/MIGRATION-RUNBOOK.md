@@ -232,11 +232,13 @@ select 'triggers',
               join pg_class tc on tc.oid = tr.tgrelid
               join pg_namespace tn on tn.oid = tc.relnamespace
               join pg_proc p on p.oid = tr.tgfoid
+              join pg_namespace pn on pn.oid = p.pronamespace
              where not tr.tgisinternal
                and tr.tgname = e.trg
                and tn.nspname = 'public'
                and tc.relname = e.tbl
-               and p.proname = 'set_updated_at')) = 4
+               and p.proname = 'set_updated_at'
+               and pn.nspname = 'public')) = 4
         and
         (select count(*)
            from pg_trigger tr
@@ -314,6 +316,9 @@ select 'account_indexes',
               and tn.nspname = 'public'
               and t.relname = e.tbl
               and i.indnkeyatts = 1
+              and i.indisvalid
+              and i.indisready
+              and i.indislive
               and a.attname = 'account_id')) as ok
 union all
 select 'fk_to_auth_users',
@@ -348,6 +353,7 @@ select 'fk_to_auth_users',
             and fa.attname = 'id'
             and array_length(con.conkey, 1) = 1
             and con.confdeltype = 'n'
+            and con.convalidated = true
             and a.attnotnull = false
             and format_type(a.atttypid, a.atttypmod) = 'uuid'
             and c.relname in ('payment_customers','payment_orders',
