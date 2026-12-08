@@ -238,7 +238,8 @@ select 'triggers',
                and tn.nspname = 'public'
                and tc.relname = e.tbl
                and p.proname = 'set_updated_at'
-               and pn.nspname = 'public')) = 4
+               and pn.nspname = 'public'
+               and tr.tgenabled = 'O')) = 4
         and
         (select count(*)
            from pg_trigger tr
@@ -307,6 +308,7 @@ select 'account_indexes',
              from pg_class ic
              join pg_namespace icn on icn.oid = ic.relnamespace
              join pg_index i on i.indexrelid = ic.oid
+             join pg_am am on am.oid = i.indam
              join pg_class t on t.oid = i.indrelid
              join pg_namespace tn on tn.oid = t.relnamespace
              join pg_attribute a on a.attrelid = t.oid and a.attnum = i.indkey[0]
@@ -319,6 +321,8 @@ select 'account_indexes',
               and i.indisvalid
               and i.indisready
               and i.indislive
+              and i.indpred IS NULL
+              and am.amname = 'btree'
               and a.attname = 'account_id')) as ok
 union all
 select 'fk_to_auth_users',
